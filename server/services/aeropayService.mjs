@@ -190,11 +190,7 @@ export const upstreamUpiCheck = async (upiId) => {
  * Force-bind a UTR to an order upstream
  */
 export const bindUpstreamOrder = async (orderNo, utr) => {
-    const payload = {
-        merchNo: MERCH_NO,
-        orderNo,
-        utr
-    };
+    const payload = { merchNo: MERCH_NO, orderNo, utr };
     payload.sign = generateSign(payload);
 
     try {
@@ -209,10 +205,7 @@ export const bindUpstreamOrder = async (orderNo, utr) => {
  * Query multiple Pay-In orders upstream
  */
 export const queryBatchUpstream = async (orderNos) => {
-    const payload = {
-        merchNo: MERCH_NO,
-        orderNos // Comma separated string e.g., "ORD123,ORD124"
-    };
+    const payload = { merchNo: MERCH_NO, orderNos };
     payload.sign = generateSign(payload);
 
     try {

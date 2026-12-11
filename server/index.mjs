@@ -78,7 +78,7 @@ if (cluster.isPrimary) {
       console.warn('⚠️ Force exiting primary after timeout.');
       try {
         await closeConnections();
-      } catch (e) {}
+      } catch (e) { }
       process.exit(0);
     }, 10000).unref();
   };

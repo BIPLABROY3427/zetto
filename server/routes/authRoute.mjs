@@ -1,7 +1,7 @@
 import express from 'express';
-import { register, login, refreshToken, logout, verifySignupOtp, forgotPassword, resetPassword, resendSignupOtp, getActivityLogs, changePassword } from '../controllers/authController.mjs';
-import { verifyAuth } from '../middlewares/roleAuth.mjs';
+import { changePassword, forgotPassword, getActivityLogs, login, logout, refreshToken, register, resendSignupOtp, resetPassword, verifySignupOtp } from '../controllers/authController.mjs';
 import { authLimiter, otpLimiter } from '../middlewares/rateLimiter.mjs';
+import { verifyAuth } from '../middlewares/roleAuth.mjs';
 
 const router = express.Router();
 

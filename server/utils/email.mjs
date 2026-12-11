@@ -1,20 +1,28 @@
 import nodemailer from 'nodemailer';
 
-const createTransporter = () => {
-    return nodemailer.createTransport({
-        service: 'gmail',
-        auth: {
-            user: process.env.MAIL_USER,
-            pass: process.env.MAIL_PASSWORD
-        }
-    });
+let cachedTransporter = null;
+
+const getTransporter = () => {
+    if (!cachedTransporter) {
+        cachedTransporter = nodemailer.createTransport({
+            service: 'gmail',
+            pool: true,
+            maxConnections: 3,
+            maxMessages: 50,
+            auth: {
+                user: process.env.MAIL_USER,
+                pass: process.env.MAIL_PASSWORD
+            }
+        });
+    }
+    return cachedTransporter;
 };
 
 export const sendSignupOTP = async (email, otp, name) => {
-    const transporter = createTransporter();
+    const transporter = getTransporter();
 
     const mailOptions = {
-        from: process.env.MAIL_FROM || 'Getway <no-reply@getway.com>',
+        from: process.env.MAIL_FROM || 'Getway <zettopay@gmail.com>',
         to: email,
         subject: 'Getway - Your Signup Verification OTP',
         html: `
@@ -36,7 +44,7 @@ export const sendSignupOTP = async (email, otp, name) => {
 };
 
 export const sendPasswordResetOTP = async (email, otp, name) => {
-    const transporter = createTransporter();
+    const transporter = getTransporter();
 
     const mailOptions = {
         from: process.env.MAIL_FROM || 'Getway <no-reply@getway.com>',

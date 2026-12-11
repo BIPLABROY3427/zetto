@@ -27,6 +27,7 @@
     "express-rate-limit": "^8.1.0",
     "formidable": "^3.5.2",
     "helmet": "^8.0.0",
+    "ifsc": "^2.0.50",
     "ioredis": "^5.10.0",
     "jsonwebtoken": "^9.0.2",
     "moment-timezone": "^0.6.0",

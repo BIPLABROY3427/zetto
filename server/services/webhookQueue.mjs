@@ -33,7 +33,8 @@ export const webhookWorker = new Worker('webhook-queue', async (job) => {
     try {
         const response = await axios.post(merchant.callbackUrl, finalPayload, {
             headers: {
-                'Content-Type': 'application/json'
+                'Content-Type': 'application/json',
+                ...(merchant.webhookSecret && { 'x-webhook-secret': merchant.webhookSecret })
             },
             timeout: 5000 // 5 seconds timeout
         });

@@ -33,7 +33,10 @@ const SystemTransactions = ({ initialType = 'all' }) => {
   const [merchantInfo, setMerchantInfo] = useState(null);
   const { confirm, confirmProps } = useConfirm();
 
-  useEffect(() => { setType(initialType); }, [initialType]);
+  useEffect(() => {
+    setType(initialType);
+    setPage(1);
+  }, [initialType]);
 
   // Keep merchantId state in sync with URL
   useEffect(() => {
@@ -181,7 +184,11 @@ const SystemTransactions = ({ initialType = 'all' }) => {
         <div className="pg-card-header">
           <h4 className="pg-card-title">
             <span className="pg-card-title-icon"><FiDatabase /></span>
-            System Transactions
+            {type === 'withdrawal'
+              ? 'System Payouts'
+              : type === 'payment'
+              ? 'System Payins'
+              : 'System Transactions'}
           </h4>
           <span className="tk-count">{pagination?.totalRecords || data.length} records</span>
         </div>
@@ -239,7 +246,7 @@ const SystemTransactions = ({ initialType = 'all' }) => {
                           : '-'
                       )}
                     </td>
-                    <td><span className={statusClass(tx.status)}>{tx.status === 'queued' ? 'pending' : tx.status}</span></td>
+                    <td><span className={statusClass(tx.status)}>{tx.status}</span></td>
                     <td><span className={statusClass(tx.webhookStatus || 'pending')}>{tx.webhookStatus || 'pending'}</span></td>
                     <td className="st-date">{new Date(tx.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
                     <td>

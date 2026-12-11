@@ -492,7 +492,7 @@ export const aeroPayOutCallback = async (req, res) => {
                 { new: true }
             );
 
-            if (merchant) sendWebhookToMerchant(merchant, transaction);
+            if (merchant) sendWebhookToMerchant(merchant, updatedTx);
             return res.status(200).send('ok');
         }
 
@@ -542,7 +542,7 @@ export const queryPayinOrder = async (req, res) => {
                             transaction.status = 'completed';
                         }
 
-                        return res.status(200).json({ success: true, status: transaction.status, amount: transaction.amount, upstreamData: upstreamStatus });
+                        return res.status(200).json({ success: true, status: transaction.status, amount: transaction.amount, paymentUrl: transaction.paymentUrl || null, upstreamData: upstreamStatus });
                     } else if (newOrderState === '2' || newOrderState === '4') {
                         const updatedTx = await Transaction.findOneAndUpdate(
                             { _id: transaction._id, status: { $nin: ['completed', 'failed'] } },
@@ -556,7 +556,7 @@ export const queryPayinOrder = async (req, res) => {
                             transaction.status = 'failed';
                         }
 
-                        return res.status(200).json({ success: true, status: transaction.status, amount: transaction.amount, upstreamData: upstreamStatus });
+                        return res.status(200).json({ success: true, status: transaction.status, amount: transaction.amount, paymentUrl: transaction.paymentUrl || null, upstreamData: upstreamStatus });
                     }
                 }
             } catch (err) {
@@ -564,7 +564,7 @@ export const queryPayinOrder = async (req, res) => {
             }
         }
 
-        res.status(200).json({ success: true, status: transaction.status, amount: transaction.amount });
+        res.status(200).json({ success: true, status: transaction.status, amount: transaction.amount, paymentUrl: transaction.paymentUrl || null });
     } catch (error) {
         res.status(500).json({ success: false, message: 'Server error' });
     }

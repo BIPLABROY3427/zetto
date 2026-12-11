@@ -1,6 +1,7 @@
 import express from "express";
 
 // Import all modular routes
+import appRoute from "./appRoute.mjs";
 import authRoute from "./authRoute.mjs";
 import dashboardRoute from "./dashboardRoute.mjs";
 import gatewayRoute from "./gatewayRoute.mjs";
@@ -50,5 +51,10 @@ router.use("/v1/gateway", gatewayRoute);
 // SUPPORT TICKETS
 // ==================================================
 router.use("/v1/tickets", ticketRoute);
+
+// ==================================================
+// MOBILE / WALLET APP ROUTES (Isolated under /api/app)
+// ==================================================
+router.use("/app", appRoute);
 
 export default router;
