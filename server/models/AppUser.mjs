@@ -83,6 +83,11 @@ const appUserSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    payoutAccess: {
+      type: String,
+      enum: ['auto', 'activated', 'deactivated'],
+      default: 'auto',
+    },
     isBlocked: {
       type: Boolean,
       default: false,

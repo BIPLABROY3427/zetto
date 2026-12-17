@@ -6,6 +6,7 @@ import apiClient, {
   SERVER_BASE,
   STORAGE_KEYS,
 } from "../../services/apiClient";
+import "./Wallet.css";
 import { formatInr } from "./walletData";
 import {
   QrSmallIcon,
@@ -13,7 +14,6 @@ import {
   UsdtHexIcon,
   WalletBottomNav,
 } from "./WalletUI";
-import "./Wallet.css";
 
 const HIDE_BALANCE_KEY = "zetto_hide_balance";
 
@@ -218,8 +218,8 @@ const HomeDashboard = () => {
               {loading && !dashboard
                 ? "₹ ••••.••"
                 : hideBalance
-                ? "₹ •••••••"
-                : `₹${formatInr(balance)}`}
+                  ? "₹ •••••••"
+                  : `₹${formatInr(balance)}`}
             </div>
             <span className="wallet-hero-badge">INR + USDT</span>
           </div>
@@ -272,6 +272,21 @@ const HomeDashboard = () => {
               </svg>
             </span>
             <span className="wallet-action-label">Payout</span>
+          </Link>
+
+          <Link to="/dashboard/payin" className="wallet-action-card">
+            <span className="wallet-action-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M12 5V19M12 19L6.5 13.5M12 19L17.5 13.5"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+            <span className="wallet-action-label">Payin</span>
           </Link>
         </section>
 
@@ -379,13 +394,12 @@ const HomeDashboard = () => {
 
                   <div className="wallet-tx-right">
                     <div
-                      className={`wallet-tx-amount ${
-                        tx.sign === "+"
-                          ? "positive"
-                          : tx.status === "Failed"
+                      className={`wallet-tx-amount ${tx.sign === "+"
+                        ? "positive"
+                        : tx.status === "Failed"
                           ? "muted"
                           : ""
-                      }`}
+                        }`}
                     >
                       {tx.sign}₹{formatInr(tx.amount)}
                     </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext";
 import apiClient, { getApiErrorMessage } from "../../services/apiClient";
 import { UsdtHexIcon, WalletBackButton } from "../wallet/WalletUI";
 import "../wallet/Wallet.css";
@@ -47,6 +48,7 @@ const getVisualMeta = (type) => {
 };
 
 const NotificationsPage = () => {
+  const { user } = useAuth();
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [clearing, setClearing] = useState(false);
@@ -76,8 +78,9 @@ const NotificationsPage = () => {
     return () => {
       active = false;
       controller.abort();
+      setNotifications([]);
     };
-  }, []);
+  }, [user?.id]);
 
   const handleRetry = async () => {
     setError("");

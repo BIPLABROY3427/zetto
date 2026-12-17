@@ -22,6 +22,7 @@ const clearAuthStorage = () => {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(REFRESH_KEY);
   localStorage.removeItem(USER_KEY);
+  delete apiClient.defaults.headers.common.Authorization;
 };
 
 export const AuthProvider = ({ children }) => {

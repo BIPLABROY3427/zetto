@@ -492,6 +492,10 @@ export const updateAppSettings = async (req, res) => {
  */
 export const getNotifications = async (req, res) => {
   try {
+    if (!req.appUser?._id) {
+      return res.status(401).json({ status: false, message: 'Not authorized' });
+    }
+    res.set('Cache-Control', 'no-store, private');
     const items = await AppNotification.find({ userId: req.appUser._id })
       .sort({ createdAt: -1 })
       .limit(50)

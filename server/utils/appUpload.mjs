@@ -1,6 +1,11 @@
+import fs from 'fs';
 import formidable from 'formidable';
 import path from 'path';
 import { Writable } from 'stream';
+import { fileURLToPath } from 'url';
+
+const __uploadDirname = path.dirname(fileURLToPath(import.meta.url));
+const LOCAL_RECEIPTS_DIR = path.resolve(__uploadDirname, '../uploads/receipts');
 
 const REMOTE_ALLOWED_IMAGE_EXT = new Set([
   '.png',
@@ -124,14 +129,19 @@ export const uploadImageToPhpServer = async (file, options = {}) => {
     });
     payload = await response.json().catch(() => null);
   } catch (err) {
-    throw new Error(`Failed to reach image upload server: ${err.message}`);
+    console.warn('Remote image upload unreachable, saving locally:', err.message);
   }
 
-  if (!response.ok || !payload?.success || !payload?.url) {
-    throw new Error(payload?.message || `Image upload failed (${response.status})`);
+  if (response?.ok && payload?.success && payload?.url) {
+    return String(payload.url);
   }
 
-  return String(payload.url);
+  // Fallback to local /uploads/receipts so screenshots always display cleanly in Admin Panel
+  fs.mkdirSync(LOCAL_RECEIPTS_DIR, { recursive: true });
+  const safeExt = path.extname(file.filename || '.png') || '.png';
+  const localName = `usdt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${safeExt}`;
+  fs.writeFileSync(path.join(LOCAL_RECEIPTS_DIR, localName), file.buffer);
+  return `/uploads/receipts/${localName}`;
 };
 
 export const deleteImageFromPhpServer = async (

@@ -24,6 +24,11 @@ const appDepositSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    bonusInr: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     amountUsdt: {
       type: Number,
       default: 0,

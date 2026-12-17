@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   FiArrowLeft,
+  FiArrowRight,
   FiArrowUpRight,
+  FiAward,
   FiBell,
   FiCheck,
   FiCheckCircle,
   FiClock,
   FiCopy,
+  FiDatabase,
   FiDollarSign,
   FiExternalLink,
   FiEye,
@@ -17,41 +20,61 @@ import {
   FiSearch,
   FiSend,
   FiSliders,
+  FiTrash2,
   FiTrendingUp,
   FiUnlock,
   FiUsers,
   FiX,
   FiXCircle,
 } from "react-icons/fi";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import apiClient, { getApiErrorMessage, SERVER_BASE } from "../../services/apiClient";
+import apiClient, { getApiErrorMessage } from "../../services/apiClient";
 import "./Admin.css";
+import AdminUserDetailsView from "./AdminUserDetailsView";
+import { formatInr, resolveMediaUrl } from "./adminUtils";
 
-const formatInr = (val) =>
-  new Intl.NumberFormat("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(Number(val || 0));
-
-const resolveMediaUrl = (url) => {
-  if (!url) return "";
-  if (url.startsWith("http") || url.startsWith("data:")) return url;
-  return SERVER_BASE ? `${SERVER_BASE}${url}` : url;
+const ADMIN_TAB_PATHS = {
+  overview: "/admin/dashboard",
+  pricing: "/admin/pricing",
+  deposits: "/admin/deposits",
+  payouts: "/admin/payouts",
+  notifications: "/admin/notifications",
+  users: "/admin/users",
+  history: "/admin/rate-history",
 };
 
-const AdminDashboard = () => {
+const TAB_TITLES = {
+  overview: "Executive Overview",
+  pricing: "USDT Pricing",
+  deposits: "Deposit Queue",
+  payouts: "Payout Queue",
+  notifications: "Send Notification",
+  users: "User Management",
+  history: "Rate History",
+};
+
+const AdminDashboard = ({ section = "overview" }) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { userId: routeUserId } = useParams();
 
-  const [activeTab, setActiveTab] = useState("overview");
+  const activeTab = section;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [overview, setOverview] = useState(null);
   const [usersList, setUsersList] = useState([]);
   const [userSearch, setUserSearch] = useState("");
+  const urlUserFilter = new URLSearchParams(location.search).get("filter");
+  const userStatusFilter = ["all", "active", "frozen", "blocked", "deactivated"].includes(
+    urlUserFilter
+  )
+    ? urlUserFilter
+    : "all";
   const [depositFilter, setDepositFilter] = useState("all");
+  const [depositMethodFilter, setDepositMethodFilter] = useState("all");
   const [depositSearch, setDepositSearch] = useState("");
 
   const [usdtForm, setUsdtForm] = useState({
@@ -63,8 +86,10 @@ const AdminDashboard = () => {
 
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [reviewModal, setReviewModal] = useState(null);
+  const [creditUsdtInput, setCreditUsdtInput] = useState("");
   const [creditInrInput, setCreditInrInput] = useState("");
   const [proofPreviewUrl, setProofPreviewUrl] = useState("");
+
   const [payoutForm, setPayoutForm] = useState({
     userId: "",
     amount: "",
@@ -74,7 +99,9 @@ const AdminDashboard = () => {
     upiId: "",
   });
   const [creatingPayout, setCreatingPayout] = useState(false);
+  const [autoFillingPayout, setAutoFillingPayout] = useState(false);
   const [busyPayoutId, setBusyPayoutId] = useState("");
+
   const [notifForm, setNotifForm] = useState({
     target: "all",
     userId: "",
@@ -89,25 +116,12 @@ const AdminDashboard = () => {
   const [savingConfig, setSavingConfig] = useState(false);
   const [busyDepositId, setBusyDepositId] = useState("");
   const [busyUserId, setBusyUserId] = useState("");
-  const [userDetails, setUserDetails] = useState(null);
+  const [userDetailsState, setUserDetailsState] = useState(null);
   const [loadingUserDetails, setLoadingUserDetails] = useState(false);
   const [userDetailTab, setUserDetailTab] = useState("payins");
   const [blockReasonInput, setBlockReasonInput] = useState("");
   const [holdForm, setHoldForm] = useState({ amount: "", reason: "" });
   const [unfreezeInput, setUnfreezeInput] = useState("");
-  const [frozenList, setFrozenList] = useState([]);
-  const [frozenSummary, setFrozenSummary] = useState({
-    totalFrozenAmount: 0,
-    activeHoldsCount: 0,
-    frozenUsersCount: 0,
-  });
-  const [frozenFilter, setFrozenFilter] = useState("active");
-  const [frozenSearch, setFrozenSearch] = useState("");
-  const [quickHoldForm, setQuickHoldForm] = useState({
-    userId: "",
-    amount: "",
-    reason: "",
-  });
   const [busyHoldId, setBusyHoldId] = useState("");
   const [alert, setAlert] = useState({ type: "", text: "" });
 
@@ -121,25 +135,22 @@ const AdminDashboard = () => {
     });
   };
 
+  const applyOverviewPayload = useCallback((payload) => {
+    if (!payload) return;
+    setOverview(payload);
+    syncFormWithConfig(payload.config);
+    if (Array.isArray(payload.users)) {
+      setUsersList(payload.users);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     apiClient
       .get("/admin/overview")
       .then(({ data }) => {
         if (!active || !data?.data) return;
-        setOverview(data.data);
-        syncFormWithConfig(data.data.config);
-        if (Array.isArray(data.data.users)) {
-          setUsersList(data.data.users);
-        }
-        if (Array.isArray(data.data.frozenHolds)) {
-          setFrozenList(data.data.frozenHolds);
-        }
-        setFrozenSummary({
-          totalFrozenAmount: Number(data.data.stats?.totalFrozenAmount || 0),
-          activeHoldsCount: Number(data.data.stats?.activeHoldsCount || 0),
-          frozenUsersCount: Number(data.data.stats?.frozenUsersCount || 0),
-        });
+        applyOverviewPayload(data.data);
       })
       .catch((err) => {
         if (active) {
@@ -156,7 +167,7 @@ const AdminDashboard = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyOverviewPayload]);
 
   const refreshOverview = async () => {
     setLoading(true);
@@ -164,19 +175,7 @@ const AdminDashboard = () => {
     try {
       const { data } = await apiClient.get("/admin/overview");
       if (data?.data) {
-        setOverview(data.data);
-        syncFormWithConfig(data.data.config);
-        if (Array.isArray(data.data.users)) {
-          setUsersList(data.data.users);
-        }
-        if (Array.isArray(data.data.frozenHolds)) {
-          setFrozenList(data.data.frozenHolds);
-        }
-        setFrozenSummary({
-          totalFrozenAmount: Number(data.data.stats?.totalFrozenAmount || 0),
-          activeHoldsCount: Number(data.data.stats?.activeHoldsCount || 0),
-          frozenUsersCount: Number(data.data.stats?.frozenUsersCount || 0),
-        });
+        applyOverviewPayload(data.data);
       }
     } catch (err) {
       setAlert({
@@ -202,36 +201,55 @@ const AdminDashboard = () => {
     }
   };
 
-  const loadFrozenBalances = async () => {
-    try {
-      const { data } = await apiClient.get("/admin/frozen-balances");
-      if (data?.data) {
-        setFrozenList(Array.isArray(data.data.holds) ? data.data.holds : []);
-        if (data.data.summary) {
-          setFrozenSummary(data.data.summary);
-        }
-      }
-    } catch (err) {
-      setAlert({
-        type: "error",
-        text: getApiErrorMessage(err, "Failed to load frozen balances."),
-      });
-    }
-  };
+  const userDetails =
+    routeUserId && userDetailsState?.user?._id === routeUserId ? userDetailsState : null;
 
-  const handleTabChange = (tab) => {
-    setActiveTab(tab);
-    setUserDetails(null);
+  useEffect(() => {
+    if (!routeUserId) return undefined;
+    let active = true;
+
+    apiClient
+      .get(`/admin/users/${routeUserId}`)
+      .then(({ data }) => {
+        if (!active || !data?.data) return;
+        setUserDetailsState(data.data);
+        setBlockReasonInput(data.data.user?.blockReason || "");
+        setHoldForm({ amount: "", reason: "" });
+        setUnfreezeInput("");
+      })
+      .catch((err) => {
+        if (active) {
+          setAlert({
+            type: "error",
+            text: getApiErrorMessage(err, "Failed to load user details."),
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [routeUserId]);
+
+  const handleTabChange = (tab, filterOverride = "") => {
     setMobileMenuOpen(false);
+    if (tab === "users" && filterOverride && filterOverride !== "all") {
+      navigate(`/admin/users?filter=${encodeURIComponent(filterOverride)}`);
+    } else {
+      navigate(ADMIN_TAB_PATHS[tab] || "/admin/dashboard");
+    }
     if (
-      (tab === "users" || tab === "payouts" || tab === "notifications" || tab === "frozen") &&
+      (tab === "users" || tab === "payouts" || tab === "notifications") &&
       usersList.length === 0
     ) {
       loadUsers(userSearch);
     }
-    if (tab === "frozen") {
-      loadFrozenBalances();
-    }
+  };
+
+  const openUserDetails = (targetUserId) => {
+    if (!targetUserId) return;
+    setAlert({ type: "", text: "" });
+    navigate(`/admin/users/${targetUserId}`);
   };
 
   const handleStepRate = (delta) => {
@@ -291,17 +309,27 @@ const AdminDashboard = () => {
   };
 
   const openReviewModal = (deposit) => {
+    if (!deposit || deposit.method !== "usdt_trc20") return;
     setReviewModal(deposit);
+    setCreditUsdtInput(deposit.amountUsdt > 0 ? String(deposit.amountUsdt) : "");
     setCreditInrInput(deposit.amountInr > 0 ? String(deposit.amountInr) : "");
   };
 
-  const handleReviewDeposit = async (depositId, nextStatus, overrideAmount = null) => {
+  const handleReviewDeposit = async (
+    depositId,
+    nextStatus,
+    overrideAmount = null,
+    overrideUsdt = null
+  ) => {
     setBusyDepositId(depositId);
     setAlert({ type: "", text: "" });
     try {
       const body = { status: nextStatus };
       if (overrideAmount !== null && Number(overrideAmount) > 0) {
         body.amountInr = Number(overrideAmount);
+      }
+      if (overrideUsdt !== null && Number(overrideUsdt) > 0) {
+        body.amountUsdt = Number(overrideUsdt);
       }
 
       const { data } = await apiClient.put(`/admin/deposits/${depositId}/status`, body);
@@ -318,6 +346,81 @@ const AdminDashboard = () => {
       });
     } finally {
       setBusyDepositId("");
+    }
+  };
+
+  const handleDeleteDeposit = async (deposit) => {
+    if (!deposit?._id || busyDepositId) return;
+
+    setBusyDepositId(deposit._id);
+    setAlert({ type: "", text: "" });
+    try {
+      const { data } = await apiClient.delete(`/admin/deposits/${deposit._id}`);
+      if (reviewModal?._id === deposit._id) {
+        setReviewModal(null);
+      }
+      setOverview((prev) =>
+        prev
+          ? {
+            ...prev,
+            deposits: (prev.deposits || []).filter((d) => d._id !== deposit._id),
+          }
+          : prev
+      );
+      setAlert({
+        type: "success",
+        text: data?.message || `Deposit #${deposit.referenceId} deleted.`,
+      });
+      await refreshOverview();
+    } catch (err) {
+      setAlert({
+        type: "error",
+        text: getApiErrorMessage(err, "Failed to delete deposit."),
+      });
+    } finally {
+      setBusyDepositId("");
+    }
+  };
+
+  const handleAutoFillUserBank = async () => {
+    if (!payoutForm.userId || autoFillingPayout) return;
+    setAutoFillingPayout(true);
+    setAlert({ type: "", text: "" });
+    try {
+      const { data } = await apiClient.get(`/admin/users/${payoutForm.userId}`);
+      const details = data?.data;
+      if (!details) return;
+      const banks = details.profile?.bankAccounts || [];
+      const upis = details.profile?.upiIds || [];
+      const primaryBank = banks.find((b) => b.isPrimary) || banks[0];
+      const primaryUpi = upis.find((u) => u.isPrimary) || upis[0];
+
+      if (!primaryBank && !primaryUpi) {
+        setAlert({
+          type: "error",
+          text: `${details.user?.name || "User"} has not linked any bank account or UPI ID yet.`,
+        });
+        return;
+      }
+
+      setPayoutForm((p) => ({
+        ...p,
+        holder: primaryBank?.holderName || details.user?.name || p.holder,
+        accountNumber: primaryBank?.accountNumber || "",
+        ifsc: primaryBank?.ifsc || "",
+        upiId: primaryUpi?.handle || "",
+      }));
+      setAlert({
+        type: "success",
+        text: `Loaded linked payout details for ${details.user?.name || "user"}.`,
+      });
+    } catch (err) {
+      setAlert({
+        type: "error",
+        text: getApiErrorMessage(err, "Failed to load user's linked bank/UPI."),
+      });
+    } finally {
+      setAutoFillingPayout(false);
     }
   };
 
@@ -340,14 +443,14 @@ const AdminDashboard = () => {
         type: "success",
         text: data?.message || "Payout request created.",
       });
-      setPayoutForm({
-        userId: payoutForm.userId,
+      setPayoutForm((p) => ({
+        userId: p.userId,
         amount: "",
         holder: "",
         accountNumber: "",
         ifsc: "",
         upiId: "",
-      });
+      }));
       await refreshOverview();
     } catch (err) {
       setAlert({
@@ -375,6 +478,35 @@ const AdminDashboard = () => {
       setAlert({
         type: "error",
         text: getApiErrorMessage(err, "Failed to update payout status."),
+      });
+    } finally {
+      setBusyPayoutId("");
+    }
+  };
+
+  const handleDeletePayout = async (payout) => {
+    if (!payout?._id || busyPayoutId) return;
+    setBusyPayoutId(payout._id);
+    setAlert({ type: "", text: "" });
+    try {
+      const { data } = await apiClient.delete(`/admin/payouts/${payout._id}`);
+      setOverview((prev) =>
+        prev
+          ? {
+            ...prev,
+            payouts: (prev.payouts || []).filter((p) => p._id !== payout._id),
+          }
+          : prev
+      );
+      setAlert({
+        type: "success",
+        text: data?.message || `Payout #${payout.payoutId} deleted.`,
+      });
+      await refreshOverview();
+    } catch (err) {
+      setAlert({
+        type: "error",
+        text: getApiErrorMessage(err, "Failed to delete payout."),
       });
     } finally {
       setBusyPayoutId("");
@@ -418,7 +550,7 @@ const AdminDashboard = () => {
     try {
       const { data } = await apiClient.get(`/admin/users/${targetUserId}`);
       if (data?.data) {
-        setUserDetails(data.data);
+        setUserDetailsState(data.data);
         setBlockReasonInput(data.data.user?.blockReason || "");
         setHoldForm({ amount: "", reason: "" });
         setUnfreezeInput("");
@@ -444,13 +576,12 @@ const AdminDashboard = () => {
         setUsersList((prev) =>
           prev.map((u) => (u._id === targetUserId ? data.data : u))
         );
-        setUserDetails((prev) =>
+        setUserDetailsState((prev) =>
           prev && prev.user?._id === targetUserId ? { ...prev, user: data.data } : prev
         );
       }
       if (payload.action === "hold") {
         setHoldForm({ amount: "", reason: "" });
-        setQuickHoldForm((p) => ({ ...p, amount: "", reason: "" }));
       }
       if (payload.action === "unfreeze") {
         setUnfreezeInput("");
@@ -459,8 +590,12 @@ const AdminDashboard = () => {
         type: "success",
         text: data?.message || "User updated successfully.",
       });
-      if (payload.action === "hold" || payload.action === "unfreeze") {
-        await loadFrozenBalances();
+      if (
+        payload.action === "hold" ||
+        payload.action === "unfreeze" ||
+        payload.action === "set_balance"
+      ) {
+        await refreshOverview();
       }
       if (userDetails?.user?._id === targetUserId) {
         await loadUserDetails(targetUserId);
@@ -487,37 +622,93 @@ const AdminDashboard = () => {
   const previewRate = Number(usdtForm.usdtRateInr) || liveRate;
   const priceHistory = liveConfig.usdtPriceHistory || [];
   const pendingTotal = (stats.pendingUsdtCount || 0) + (stats.pendingQrCount || 0);
+  const allDeposits = overview?.deposits || [];
   const adminPayouts = overview?.payouts || [];
+  const adminPayins = overview?.payins || [];
+
   const pendingPayoutBadge = adminPayouts.filter(
     (p) => p.status === "pending" || p.status === "processing"
   ).length;
-  const activeFrozenCount =
-    frozenSummary.activeHoldsCount ??
-    frozenList.filter((h) => h.status === "active").length;
-  const totalFrozenAmount = Number(
-    frozenSummary.totalFrozenAmount ?? stats.totalFrozenAmount ?? 0
-  );
-  const visibleFrozenHolds = frozenList.filter((item) => {
-    const statusOk = frozenFilter === "all" || item.status === frozenFilter;
-    const q = frozenSearch.trim().toLowerCase();
-    const searchOk =
-      !q ||
-      String(item.userName || "").toLowerCase().includes(q) ||
-      String(item.userEmail || "").toLowerCase().includes(q) ||
-      String(item.reason || "").toLowerCase().includes(q);
-    return statusOk && searchOk;
-  });
+  const urgentDeposits = allDeposits
+    .filter((d) => d.method === "usdt_trc20" && d.status === "pending")
+    .slice(0, 4);
+  const urgentPayouts = adminPayouts
+    .filter((p) => p.status === "pending" || p.status === "processing")
+    .slice(0, 4);
 
-  const deposits = (overview?.deposits || []).filter((d) => {
+  const frozenHoldsFeed = Array.isArray(overview?.frozenHolds) ? overview.frozenHolds : [];
+  const activeFrozenList = frozenHoldsFeed.filter((h) => h.status === "active");
+  const activeFrozenCount = stats.activeHoldsCount ?? activeFrozenList.length;
+  const totalFrozenAmount = Number(stats.totalFrozenAmount ?? 0);
+  const totalUsersWalletBalance = usersList.reduce(
+    (sum, u) => sum + Number(u.walletBalance || 0),
+    0
+  );
+  const topBalanceUsers = [...usersList]
+    .sort((a, b) => Number(b.walletBalance || 0) - Number(a.walletBalance || 0))
+    .slice(0, 5);
+
+  const mergedDepositLedger = (() => {
+    const seenRefs = new Set();
+    const list = allDeposits.map((d) => {
+      if (d.referenceId) seenRefs.add(String(d.referenceId));
+      if (d.gatewayOrderId) seenRefs.add(String(d.gatewayOrderId));
+      return { ...d, _source: "deposit" };
+    });
+
+    for (const tx of adminPayins) {
+      const ref = String(tx.transactionId || tx.referenceValue || "");
+      if (ref && seenRefs.has(ref)) continue;
+      list.push({
+        _id: tx._id,
+        _source: "ledger",
+        referenceId: tx.transactionId || tx.referenceValue || String(tx._id).slice(-8),
+        gatewayOrderId: tx.type !== "usdt" ? tx.referenceValue || tx.transactionId || "" : "",
+        method: tx.type === "usdt" ? "usdt_trc20" : "upi_qr",
+        amountInr: Number(tx.amount || 0),
+        amountUsdt: Number(tx.amountUsdt || 0),
+        rateInr: Number(tx.rateInr || 0),
+        bonusInr: 0,
+        txHash: tx.type === "usdt" ? tx.referenceValue || "" : "",
+        paymentUrl: "",
+        receiptUrl: tx.receiptUrl || "",
+        status: tx.status || "pending",
+        userId: tx.userId,
+        createdAt: tx.createdAt,
+        note: tx.title || "",
+      });
+    }
+
+    return list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  })();
+
+  const usdtDepositsCount = mergedDepositLedger.filter(
+    (d) => d.method === "usdt_trc20"
+  ).length;
+  const zettoPayinsCount = mergedDepositLedger.filter((d) => d.method === "upi_qr").length;
+
+  const deposits = mergedDepositLedger.filter((d) => {
     const statusOk = depositFilter === "all" || d.status === depositFilter;
+    const methodOk =
+      depositMethodFilter === "all" || d.method === depositMethodFilter;
     const q = depositSearch.trim().toLowerCase();
     const searchOk =
       !q ||
       d.referenceId?.toLowerCase().includes(q) ||
+      d.gatewayOrderId?.toLowerCase().includes(q) ||
       d.txHash?.toLowerCase().includes(q) ||
+      d.paymentUrl?.toLowerCase().includes(q) ||
       d.userId?.email?.toLowerCase().includes(q) ||
       d.userId?.name?.toLowerCase().includes(q);
-    return statusOk && searchOk;
+    return statusOk && methodOk && searchOk;
+  });
+
+  const filteredUsers = usersList.filter((u) => {
+    if (userStatusFilter === "active") return u.isActive !== false && !u.isBlocked;
+    if (userStatusFilter === "blocked") return Boolean(u.isBlocked);
+    if (userStatusFilter === "deactivated") return u.isActive === false;
+    if (userStatusFilter === "frozen") return Number(u.frozenAmount || 0) > 0;
+    return true;
   });
 
   const adminInitials = (user?.name || "ZA")
@@ -669,8 +860,6 @@ const AdminDashboard = () => {
     </section>
   );
 
-  const adminPayins = overview?.payins || [];
-
   const renderPayoutsCard = (title = "Payout Requests & Proofs") => (
     <section className="adm-panel-card">
       <div className="adm-panel-head">
@@ -697,10 +886,7 @@ const AdminDashboard = () => {
           <tbody>
             {adminPayouts.length === 0 ? (
               <tr>
-                <td
-                  colSpan={6}
-                  style={{ textAlign: "center", color: "#64748b", padding: 36 }}
-                >
+                <td colSpan={6} style={{ textAlign: "center", color: "#64748b", padding: 36 }}>
                   No payout requests assigned yet.
                 </td>
               </tr>
@@ -712,7 +898,17 @@ const AdminDashboard = () => {
                       #{po.payoutId || po.transactionId}
                     </div>
                     <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                      {po.userId?.name || "App User"}
+                      {po.userId?._id ? (
+                        <button
+                          type="button"
+                          className="adm-link-btn"
+                          onClick={() => openUserDetails(po.userId._id)}
+                        >
+                          {po.userId.name || "App User"}
+                        </button>
+                      ) : (
+                        "App User"
+                      )}
                     </div>
                   </td>
                   <td>
@@ -749,473 +945,45 @@ const AdminDashboard = () => {
                     <span className={`adm-badge ${po.status}`}>{po.status}</span>
                   </td>
                   <td>
-                    {po.status === "pending" || po.status === "processing" ? (
-                      <div className="adm-act-group">
-                        <button
-                          type="button"
-                          className="adm-act-btn approve"
-                          disabled={busyPayoutId === po._id}
-                          onClick={() => handleReviewPayout(po._id, "completed")}
-                          title="Mark Settled"
-                        >
-                          <FiCheck size={13} />
-                          <span>Settle</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="adm-act-btn reject"
-                          disabled={busyPayoutId === po._id}
-                          onClick={() => handleReviewPayout(po._id, "failed")}
-                          title="Reject Proof"
-                        >
-                          <FiX size={13} />
-                        </button>
-                      </div>
-                    ) : (
-                      <span style={{ color: "#94a3b8", fontSize: "0.76rem" }}>
-                        Done
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-
-  const renderFrozenBalancesCard = (
-    title = "Frozen Balances List",
-    compactOverview = false
-  ) => (
-    <section className="adm-panel-card">
-      <div className="adm-panel-head" style={{ flexWrap: "wrap", gap: 10 }}>
-        <div>
-          <h2 className="adm-panel-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <FiLock size={16} color="#b45309" />
-            <span>{title}</span>
-          </h2>
-          <p className="adm-panel-sub">
-            Total Active Frozen: ₹{formatInr(totalFrozenAmount)} across{" "}
-            {activeFrozenCount} active {activeFrozenCount === 1 ? "hold" : "holds"}.
-            Unfreeze individual holds as each issue is resolved.
-          </p>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <div className="adm-seg-group" role="tablist" aria-label="Frozen status filter">
-            {[
-              { key: "active", label: `Active (${frozenList.filter((h) => h.status === "active").length})` },
-              { key: "unfrozen", label: `Unfrozen (${frozenList.filter((h) => h.status === "unfrozen").length})` },
-              { key: "all", label: "All" },
-            ].map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                className={`adm-seg-btn ${frozenFilter === f.key ? "active" : ""}`}
-                onClick={() => setFrozenFilter(f.key)}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="adm-search-box">
-            <FiSearch size={14} color="#64748b" />
-            <input
-              type="text"
-              placeholder="User or freeze reason..."
-              value={frozenSearch}
-              onChange={(e) => setFrozenSearch(e.target.value)}
-            />
-          </div>
-
-          {!compactOverview && (
-            <button
-              type="button"
-              className="adm-btn-secondary"
-              onClick={loadFrozenBalances}
-            >
-              <FiRefreshCw size={13} />
-              <span>Refresh</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="adm-table-wrap">
-        <table className="adm-table">
-          <thead>
-            <tr>
-              <th>User</th>
-              <th>Hold Amount</th>
-              <th>Freeze Reason</th>
-              <th>Date &amp; Status</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visibleFrozenHolds.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={5}
-                  style={{ textAlign: "center", color: "#64748b", padding: 34 }}
-                >
-                  {frozenFilter === "active"
-                    ? "No active frozen balance holds right now."
-                    : "No frozen balance records match this filter."}
-                </td>
-              </tr>
-            ) : (
-              visibleFrozenHolds.map((item) => {
-                const isBusy = busyHoldId === item.holdId || busyUserId === item.userId;
-                return (
-                  <tr key={`${item.userId}-${item.holdId}`}>
-                    <td>
-                      <button
-                        type="button"
-                        onClick={() => loadUserDetails(item.userId)}
-                        style={{
-                          border: "none",
-                          background: "transparent",
-                          padding: 0,
-                          textAlign: "left",
-                          cursor: "pointer",
-                        }}
-                      >
-                        <div style={{ fontWeight: 700, color: "#4f46e5" }}>
-                          {item.userName}
-                        </div>
-                        <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
-                          {item.userEmail}
-                        </div>
-                      </button>
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 700, color: "#b45309" }}>
-                        ₹{formatInr(item.amount)}
-                      </div>
-                      <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                        Total Held: ₹{formatInr(item.totalUserFrozen)} / ₹{formatInr(item.walletBalance)}
-                      </div>
-                    </td>
-                    <td style={{ maxWidth: 260 }}>
-                      <div style={{ fontWeight: 600, color: "#0f172a" }}>
-                        {item.reason}
-                      </div>
-                      {item.status === "unfrozen" && item.unfreezeNote && (
-                        <div style={{ fontSize: "0.72rem", color: "#15803d", marginTop: 2 }}>
-                          Resolved: {item.unfreezeNote}
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ fontSize: "0.76rem", color: "#64748b" }}>
-                      <div>
-                        Held:{" "}
-                        {item.heldAt
-                          ? new Date(item.heldAt).toLocaleString("en-IN")
-                          : "—"}
-                      </div>
-                      {item.status === "unfrozen" && item.unfrozenAt && (
-                        <div style={{ color: "#15803d" }}>
-                          Unfrozen: {new Date(item.unfrozenAt).toLocaleString("en-IN")}
-                        </div>
-                      )}
-                      <div style={{ marginTop: 4 }}>
-                        <span
-                          className={`adm-badge ${
-                            item.status === "active" ? "pending" : "completed"
-                          }`}
-                        >
-                          {item.status === "active" ? "Frozen / Active" : "Unfrozen"}
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="adm-act-group">
-                        {item.status === "active" && (
+                    <div className="adm-act-group">
+                      {po.status === "pending" || po.status === "processing" ? (
+                        <>
                           <button
                             type="button"
                             className="adm-act-btn approve"
-                            disabled={isBusy}
-                            onClick={() =>
-                              handleUserAction(
-                                item.userId,
-                                {
-                                  action: "unfreeze",
-                                  holdId: item.holdId,
-                                  reason: `Resolved: ${item.reason}`,
-                                },
-                                item.holdId
-                              )
-                            }
+                            disabled={busyPayoutId === po._id}
+                            onClick={() => handleReviewPayout(po._id, "completed")}
+                            title="Mark Settled"
                           >
-                            <FiUnlock size={13} />
-                            <span>
-                              {busyHoldId === item.holdId ? "Unfreezing..." : "Unfreeze"}
-                            </span>
+                            <FiCheck size={13} />
+                            <span>Settle</span>
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className="adm-act-btn view"
-                          onClick={() => loadUserDetails(item.userId)}
-                          title="Inspect User Details"
-                        >
-                          <FiEye size={13} />
-                          <span>User</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-
-  const renderUsersCard = (title = "Zetto App Users") => (
-    <section className="adm-panel-card">
-      <div className="adm-panel-head" style={{ flexWrap: "wrap" }}>
-        <div>
-          <h2 className="adm-panel-title">{title}</h2>
-          <p className="adm-panel-sub">
-            Accounts registered exclusively in the isolated AppUser collection ({usersList.length})
-          </p>
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <div className="adm-search-box">
-            <FiSearch size={14} color="#64748b" />
-            <input
-              type="text"
-              placeholder="Name, email, or phone..."
-              value={userSearch}
-              onChange={(e) => setUserSearch(e.target.value)}
-            />
-          </div>
-          <button
-            type="button"
-            className="adm-btn-secondary"
-            onClick={() => loadUsers(userSearch)}
-          >
-            Search
-          </button>
-        </div>
-      </div>
-
-      <div className="adm-table-wrap">
-        <table className="adm-table">
-          <thead>
-            <tr>
-              <th>User</th>
-              <th>Mobile</th>
-              <th>Role</th>
-              <th>Wallet Balance</th>
-              <th>Joined</th>
-              <th>Status</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {usersList.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={7}
-                  style={{ textAlign: "center", color: "#64748b", padding: 36 }}
-                >
-                  No app users found.
-                </td>
-              </tr>
-            ) : (
-              usersList.map((u) => {
-                const isSelf = String(u._id) === String(user?.id);
-                const frozen = Number(u.frozenAmount || 0);
-                return (
-                  <tr
-                    key={u._id}
-                    style={{ cursor: "pointer" }}
-                    onClick={() => loadUserDetails(u._id)}
-                  >
-                    <td>
-                      <div style={{ fontWeight: 600, color: "#4f46e5" }}>{u.name}</div>
-                      <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                        {u.email}
-                      </div>
-                    </td>
-                    <td>{u.phoneNumber || "—"}</td>
-                    <td>
-                      <span
-                        className={`adm-method-pill ${
-                          u.role === "admin" ? "usdt" : "qr"
-                        }`}
-                      >
-                        {u.role || "user"}
-                      </span>
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 700 }}>₹{formatInr(u.walletBalance)}</div>
-                      {frozen > 0 && (
-                        <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "#b45309" }}>
-                          Held/Frozen: ₹{formatInr(frozen)}
-                          {Array.isArray(u.frozenHolds) &&
-                            u.frozenHolds.filter((h) => h.status === "active").length > 0 && (
-                              <span>
-                                {" "}
-                                ({u.frozenHolds.filter((h) => h.status === "active").length}{" "}
-                                {u.frozenHolds.filter((h) => h.status === "active").length === 1
-                                  ? "hold"
-                                  : "holds"}
-                                )
-                              </span>
-                            )}
-                        </div>
-                      )}
-                      <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                        In: ₹{formatInr(u.totalReceived || 0)} · Out: ₹{formatInr(u.totalPayouts || 0)}
-                      </div>
-                    </td>
-                    <td style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                      {u.createdAt
-                        ? new Date(u.createdAt).toLocaleDateString("en-IN")
-                        : "—"}
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                        <span
-                          className={`adm-badge ${
-                            u.isActive === false ? "failed" : "completed"
-                          }`}
-                        >
-                          {u.isActive === false ? "Deactivated" : "Active"}
-                        </span>
-                        {u.isBlocked && (
-                          <span className="adm-badge failed">Blocked</span>
-                        )}
-                      </div>
-                    </td>
-                    <td onClick={(e) => e.stopPropagation()}>
-                      <div className="adm-act-group">
-                        <button
-                          type="button"
-                          className="adm-receipt-btn"
-                          style={{ marginTop: 0 }}
-                          onClick={() => loadUserDetails(u._id)}
-                        >
-                          <FiEye size={12} />
-                          <span>Details</span>
-                        </button>
-                        {!isSelf && (
                           <button
                             type="button"
-                            className={`adm-act-btn ${
-                              u.isActive === false ? "approve" : "reject"
-                            }`}
-                            disabled={busyUserId === u._id}
-                            onClick={() =>
-                              handleUserAction(u._id, {
-                                action: u.isActive === false ? "activate" : "deactivate",
-                              })
-                            }
+                            className="adm-act-btn reject"
+                            disabled={busyPayoutId === po._id}
+                            onClick={() => handleReviewPayout(po._id, "failed")}
+                            title="Reject Proof"
                           >
-                            {u.isActive === false ? "Activate" : "Deactivate"}
+                            <FiX size={13} />
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-
-  const renderPayinLedgerCard = () => (
-    <section className="adm-panel-card">
-      <div className="adm-panel-head">
-        <div>
-          <h2 className="adm-panel-title">App Payin Ledger</h2>
-          <p className="adm-panel-sub">
-            All UPI QR &amp; USDT Payin transactions recorded on the mobile app
-          </p>
-        </div>
-      </div>
-
-      <div className="adm-table-wrap">
-        <table className="adm-table">
-          <thead>
-            <tr>
-              <th>Ref ID</th>
-              <th>User</th>
-              <th>Method</th>
-              <th>Reference</th>
-              <th>Amount</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {adminPayins.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={6}
-                  style={{ textAlign: "center", color: "#64748b", padding: 36 }}
-                >
-                  No payin transactions recorded yet.
-                </td>
-              </tr>
-            ) : (
-              adminPayins.map((tx) => (
-                <tr key={tx._id}>
-                  <td style={{ fontWeight: 700, fontFamily: "monospace" }}>
-                    #{tx.transactionId}
-                  </td>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{tx.userId?.name || "App User"}</div>
-                    <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                      {tx.userId?.email || ""}
-                    </div>
-                  </td>
-                  <td>
-                    <span
-                      className={`adm-method-pill ${
-                        tx.type === "usdt" ? "usdt" : "qr"
-                      }`}
-                    >
-                      {tx.type === "usdt" ? "USDT TRC20" : "UPI Payin"}
-                    </span>
-                  </td>
-                  <td>
-                    <div style={{ fontFamily: "monospace", fontSize: "0.75rem" }}>
-                      {tx.referenceValue || "—"}
-                    </div>
-                    {tx.receiptUrl && (
+                        </>
+                      ) : (
+                        <span style={{ color: "#94a3b8", fontSize: "0.76rem", marginRight: 4 }}>
+                          Done
+                        </span>
+                      )}
                       <button
                         type="button"
-                        className="adm-receipt-btn"
-                        onClick={() => setProofPreviewUrl(tx.receiptUrl)}
+                        className="adm-act-btn reject"
+                        disabled={busyPayoutId === po._id}
+                        onClick={() => handleDeletePayout(po)}
+                        title="Delete Payout"
+                        aria-label={`Delete payout ${po.payoutId}`}
                       >
-                        <FiEye size={12} />
-                        <span>View Receipt</span>
+                        <FiTrash2 size={13} />
                       </button>
-                    )}
-                  </td>
-                  <td style={{ fontWeight: 700 }}>
-                    <div>₹{formatInr(tx.amount)}</div>
-                    {Number(tx.amountUsdt) > 0 && (
-                      <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#0f766e" }}>
-                        {tx.amountUsdt} USDT
-                      </div>
-                    )}
-                  </td>
-                  <td>
-                    <span className={`adm-badge ${tx.status}`}>{tx.status}</span>
+                    </div>
                   </td>
                 </tr>
               ))
@@ -1226,28 +994,348 @@ const AdminDashboard = () => {
     </section>
   );
 
-  const renderDepositsPanel = (title = "Payin & Deposit Verification Queue") => (
+  const renderUsersCard = (title = "User Management") => {
+    const frozenUsersCount = usersList.filter((u) => Number(u.frozenAmount || 0) > 0).length;
+    return (
+      <section className="adm-panel-card">
+        <div className="adm-panel-head" style={{ flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <h2 className="adm-panel-title">{title}</h2>
+            <p className="adm-panel-sub">
+              Click any user row to manage Payins, Payouts, Frozen Funds &amp; Freeze/Unfreeze controls ({filteredUsers.length} showing of {usersList.length})
+            </p>
+          </div>
+
+          <div className="adm-filter-bar">
+            <div className="adm-seg-group" role="tablist" aria-label="Filter users">
+              {[
+                { key: "all", label: "All" },
+                { key: "active", label: "Active" },
+                {
+                  key: "frozen",
+                  label: frozenUsersCount > 0 ? `Frozen (${frozenUsersCount})` : "Frozen",
+                },
+                { key: "blocked", label: "Blocked" },
+                { key: "deactivated", label: "Deactivated" },
+              ].map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  className={`adm-seg-btn ${userStatusFilter === f.key ? "active" : ""}`}
+                  onClick={() =>
+                    navigate(
+                      f.key === "all"
+                        ? "/admin/users"
+                        : `/admin/users?filter=${encodeURIComponent(f.key)}`,
+                      { replace: true }
+                    )
+                  }
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="adm-search-box">
+              <FiSearch size={14} color="#64748b" />
+              <input
+                type="text"
+                placeholder="Name, email, or phone..."
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+              />
+            </div>
+            <button
+              type="button"
+              className="adm-btn-secondary"
+              onClick={() => loadUsers(userSearch)}
+            >
+              Search
+            </button>
+          </div>
+        </div>
+
+        <div className="adm-table-wrap">
+          <table className="adm-table">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Mobile</th>
+                <th>Role</th>
+                <th>Wallet Balance</th>
+                <th>Joined</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: "center", color: "#64748b", padding: 36 }}>
+                    No app users match the selected filter.
+                  </td>
+                </tr>
+              ) : (
+                filteredUsers.map((u) => {
+                  const isSelf = String(u._id) === String(user?.id);
+                  const frozen = Number(u.frozenAmount || 0);
+                  const activeHoldsForUser = Array.isArray(u.frozenHolds)
+                    ? u.frozenHolds.filter((h) => h.status === "active").length
+                    : 0;
+                  return (
+                    <tr
+                      key={u._id}
+                      style={{ cursor: "pointer" }}
+                      onClick={() => openUserDetails(u._id)}
+                    >
+                      <td>
+                        <div style={{ fontWeight: 600, color: "#4f46e5" }}>{u.name}</div>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{u.email}</div>
+                      </td>
+                      <td>{u.phoneNumber || "—"}</td>
+                      <td>
+                        <span
+                          className={`adm-method-pill ${u.role === "admin" ? "usdt" : "qr"}`}
+                        >
+                          {u.role || "user"}
+                        </span>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 700 }}>₹{formatInr(u.walletBalance)}</div>
+                        {frozen > 0 && (
+                          <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "#b45309" }}>
+                            Held/Frozen: ₹{formatInr(frozen)}
+                            {activeHoldsForUser > 0 && (
+                              <span>
+                                {" "}
+                                ({activeHoldsForUser}{" "}
+                                {activeHoldsForUser === 1 ? "hold" : "holds"})
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                          In: ₹{formatInr(u.totalReceived || 0)} · Out: ₹
+                          {formatInr(u.totalPayouts || 0)}
+                        </div>
+                      </td>
+                      <td style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                        {u.createdAt ? new Date(u.createdAt).toLocaleDateString("en-IN") : "—"}
+                      </td>
+                      <td>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                          <span
+                            className={`adm-badge ${u.isActive === false ? "failed" : "completed"
+                              }`}
+                          >
+                            {u.isActive === false ? "Deactivated" : "Active"}
+                          </span>
+                          {u.payoutAccess === "activated" && (
+                            <span className="adm-badge completed">Payout Active</span>
+                          )}
+                          {u.payoutAccess === "deactivated" && (
+                            <span className="adm-badge failed">Payout Off</span>
+                          )}
+                          {u.isBlocked && <span className="adm-badge failed">Blocked</span>}
+                        </div>
+                      </td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <div className="adm-act-group">
+                          <button
+                            type="button"
+                            className="adm-act-btn view"
+                            onClick={() => openUserDetails(u._id)}
+                          >
+                            <FiEye size={12} />
+                            <span>Details</span>
+                          </button>
+                          {!isSelf && (
+                            <button
+                              type="button"
+                              className={`adm-act-btn ${u.isActive === false ? "approve" : "reject"
+                                }`}
+                              disabled={busyUserId === u._id}
+                              onClick={() =>
+                                handleUserAction(u._id, {
+                                  action: u.isActive === false ? "activate" : "deactivate",
+                                })
+                              }
+                            >
+                              {u.isActive === false ? "Activate" : "Deactivate"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={`adm-act-btn ${u.payoutAccess === "activated" ? "reject" : "approve"
+                              }`}
+                            disabled={busyUserId === u._id}
+                            onClick={() =>
+                              handleUserAction(u._id, {
+                                action:
+                                  u.payoutAccess === "activated"
+                                    ? "deactivate_payout"
+                                    : "activate_payout",
+                              })
+                            }
+                            title="Toggle Payout User ID Activation"
+                          >
+                            {u.payoutAccess === "activated"
+                              ? "Payout Off"
+                              : "Activate Payout"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    );
+  };
+
+  const renderPayinLedgerCard = (maxRows = null) => {
+    const visiblePayins = maxRows ? adminPayins.slice(0, maxRows) : adminPayins;
+    return (
+      <section className="adm-panel-card">
+        <div className="adm-panel-head">
+          <div>
+            <h2 className="adm-panel-title">App Payin Ledger</h2>
+            <p className="adm-panel-sub">
+              Recent UPI QR &amp; USDT Payin transactions recorded on Zetto App
+            </p>
+          </div>
+          {maxRows && adminPayins.length > maxRows && (
+            <button
+              type="button"
+              className="adm-link-btn"
+              onClick={() => handleTabChange("deposits")}
+            >
+              <span>View Full Ledger</span>
+              <FiArrowRight size={13} />
+            </button>
+          )}
+        </div>
+
+        <div className="adm-table-wrap">
+          <table className="adm-table">
+            <thead>
+              <tr>
+                <th>Ref ID</th>
+                <th>User</th>
+                <th>Method</th>
+                <th>Reference</th>
+                <th>Amount</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visiblePayins.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: "center", color: "#64748b", padding: 36 }}>
+                    No payin transactions recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                visiblePayins.map((tx) => (
+                  <tr key={tx._id}>
+                    <td style={{ fontWeight: 700, fontFamily: "monospace" }}>
+                      #{tx.transactionId}
+                    </td>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>
+                        {tx.userId?._id ? (
+                          <button
+                            type="button"
+                            className="adm-link-btn"
+                            onClick={() => openUserDetails(tx.userId._id)}
+                          >
+                            {tx.userId.name || "App User"}
+                          </button>
+                        ) : (
+                          "App User"
+                        )}
+                      </div>
+                      <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                        {tx.userId?.email || ""}
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        className={`adm-method-pill ${tx.type === "usdt" ? "usdt" : "qr"
+                          }`}
+                      >
+                        {tx.type === "usdt" ? "USDT TRC20" : "UPI Payin"}
+                      </span>
+                    </td>
+                    <td>
+                      <div style={{ fontFamily: "monospace", fontSize: "0.75rem" }}>
+                        {tx.referenceValue || "—"}
+                      </div>
+                      {tx.receiptUrl && (
+                        <button
+                          type="button"
+                          className="adm-receipt-btn"
+                          onClick={() => setProofPreviewUrl(tx.receiptUrl)}
+                        >
+                          <FiEye size={12} />
+                          <span>View Receipt</span>
+                        </button>
+                      )}
+                    </td>
+                    <td style={{ fontWeight: 700 }}>
+                      <div>₹{formatInr(tx.amount)}</div>
+                      {Number(tx.amountUsdt) > 0 && (
+                        <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#0f766e" }}>
+                          {tx.amountUsdt} USDT
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <span className={`adm-badge ${tx.status}`}>{tx.status}</span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    );
+  };
+
+  const renderDepositsPanel = (title = "App Payin & Deposit Ledger") => (
     <section className="adm-panel-card">
-      <div className="adm-panel-head" style={{ flexWrap: "wrap" }}>
+      <div className="adm-panel-head" style={{ flexWrap: "wrap", gap: 12 }}>
         <div>
           <h2 className="adm-panel-title">{title}</h2>
           <p className="adm-panel-sub">
-            Inspect user transfer receipts and approve or reject balance credits
+            Merged USDT TRC20 deposits &amp; created ZettoPay Payin links ({deposits.length} showing of{" "}
+            {mergedDepositLedger.length})
           </p>
         </div>
 
         <div className="adm-filter-bar">
-          <div className="adm-search-box">
-            <FiSearch size={14} color="#64748b" />
-            <input
-              type="text"
-              placeholder="Ref, TxHash, or email..."
-              value={depositSearch}
-              onChange={(e) => setDepositSearch(e.target.value)}
-            />
+          <div className="adm-seg-group" role="tablist" aria-label="Deposit & Payin Type Tabs">
+            {[
+              { id: "all", label: `All (${mergedDepositLedger.length})` },
+              { id: "usdt_trc20", label: `USDT Deposit (${usdtDepositsCount})` },
+              { id: "upi_qr", label: `ZettoPay Payin (${zettoPayinsCount})` },
+            ].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`adm-seg-btn ${depositMethodFilter === m.id ? "active" : ""}`}
+                onClick={() => setDepositMethodFilter(m.id)}
+              >
+                {m.label}
+              </button>
+            ))}
           </div>
 
-          <div className="adm-seg-group" role="tablist" aria-label="Filter deposits">
+          <div className="adm-seg-group" role="tablist" aria-label="Filter deposit status">
             {["all", "pending", "completed", "failed"].map((st) => (
               <button
                 key={st}
@@ -1259,6 +1347,16 @@ const AdminDashboard = () => {
               </button>
             ))}
           </div>
+
+          <div className="adm-search-box">
+            <FiSearch size={14} color="#64748b" />
+            <input
+              type="text"
+              placeholder="Ref, Order ID, TxID, Link, user..."
+              value={depositSearch}
+              onChange={(e) => setDepositSearch(e.target.value)}
+            />
+          </div>
         </div>
       </div>
 
@@ -1266,10 +1364,22 @@ const AdminDashboard = () => {
         <table className="adm-table">
           <thead>
             <tr>
-              <th>Ref &amp; User</th>
-              <th>Type</th>
-              <th>TxHash &amp; Receipt</th>
-              <th>Amount</th>
+              <th>Ref / Order &amp; User</th>
+              <th>Method</th>
+              <th>
+                {depositMethodFilter === "usdt_trc20"
+                  ? "Transaction ID & Screenshot"
+                  : depositMethodFilter === "upi_qr"
+                    ? "Created ZettoPay Payin Link & Ref"
+                    : "TxID / Payin Link & Screenshot"}
+              </th>
+              <th>
+                {depositMethodFilter === "usdt_trc20"
+                  ? "Amount (INR & USDT)"
+                  : depositMethodFilter === "upi_qr"
+                    ? "Amount & 8% Bonus"
+                    : "Amount / USDT"}
+              </th>
               <th>Status</th>
               <th>Action</th>
             </tr>
@@ -1277,88 +1387,265 @@ const AdminDashboard = () => {
           <tbody>
             {deposits.length === 0 ? (
               <tr>
-                <td
-                  colSpan={6}
-                  style={{ textAlign: "center", color: "#64748b", padding: 36 }}
-                >
-                  No deposit requests match the selected filter.
+                <td colSpan={6} style={{ textAlign: "center", color: "#64748b", padding: 36 }}>
+                  No {depositMethodFilter === "usdt_trc20" ? "USDT deposit" : depositMethodFilter === "upi_qr" ? "ZettoPay payin" : "payin / deposit"} records match the selected filter.
                 </td>
               </tr>
             ) : (
-              deposits.map((dep) => (
-                <tr key={dep._id}>
-                  <td>
-                    <div style={{ fontWeight: 700, fontFamily: "monospace" }}>
-                      #{dep.referenceId}
-                    </div>
-                    <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                      {dep.userId?.name || "App User"} · {dep.userId?.email || ""}
-                    </div>
-                  </td>
-                  <td>
-                    <span
-                      className={`adm-method-pill ${
-                        dep.method === "usdt_trc20" ? "usdt" : "qr"
-                      }`}
-                    >
-                      {dep.method === "usdt_trc20" ? "USDT TRC20" : "UPI QR"}
-                    </span>
-                  </td>
-                  <td>
-                    <div style={{ fontFamily: "monospace", fontSize: "0.75rem" }}>
-                      {dep.txHash || "—"}
-                    </div>
-                    {dep.receiptUrl && (
-                      <button
-                        type="button"
-                        className="adm-receipt-btn"
-                        onClick={() => openReviewModal(dep)}
-                      >
-                        <FiEye size={12} />
-                        <span>View Receipt</span>
-                      </button>
-                    )}
-                  </td>
-                  <td style={{ fontWeight: 700 }}>
-                    <div>₹{formatInr(dep.amountInr)}</div>
-                    {Number(dep.amountUsdt) > 0 && (
-                      <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "#0f766e" }}>
-                        {dep.amountUsdt} USDT
+              deposits.map((dep) => {
+                const isUsdt = dep.method === "usdt_trc20";
+                const isDepositRow = dep._source !== "ledger";
+                const totalPayinCredit =
+                  Number(dep.amountInr || 0) + Number(dep.bonusInr || 0);
+                return (
+                  <tr key={`${dep._source}-${dep._id}`}>
+                    <td>
+                      <div style={{ fontWeight: 700, fontFamily: "monospace" }}>
+                        #{dep.gatewayOrderId || dep.referenceId}
                       </div>
-                    )}
-                  </td>
-                  <td>
-                    <span className={`adm-badge ${dep.status}`}>{dep.status}</span>
-                  </td>
-                  <td>
-                    {dep.status === "pending" ? (
-                      <div className="adm-act-group">
-                        <button
-                          type="button"
-                          className="adm-act-btn approve"
-                          disabled={busyDepositId === dep._id}
-                          onClick={() => openReviewModal(dep)}
-                        >
-                          <FiCheck size={13} />
-                          <span>Review</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="adm-act-btn reject"
-                          disabled={busyDepositId === dep._id}
-                          onClick={() => handleReviewDeposit(dep._id, "failed")}
-                        >
-                          <FiX size={13} />
-                        </button>
+                      <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                        {dep.userId?._id ? (
+                          <button
+                            type="button"
+                            className="adm-link-btn"
+                            onClick={() => openUserDetails(dep.userId._id)}
+                          >
+                            {dep.userId.name || "App User"}
+                          </button>
+                        ) : (
+                          "App User"
+                        )}{" "}
+                        · {dep.userId?.email || ""}
                       </div>
-                    ) : (
-                      <span style={{ color: "#94a3b8", fontSize: "0.76rem" }}>
-                        Reviewed
+                      <div style={{ fontSize: "0.7rem", color: "#94a3b8", marginTop: 2 }}>
+                        {dep.createdAt ? new Date(dep.createdAt).toLocaleString("en-IN") : "—"}
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`adm-method-pill ${isUsdt ? "usdt" : "qr"}`}>
+                        {isUsdt ? "USDT Deposit" : "ZettoPay Payin"}
                       </span>
-                    )}
-                  </td>
-                </tr>
-              ))
+                    </td>
+                    <td style={{ maxWidth: 290 }}>
+                      {isUsdt ? (
+                        <>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <span
+                              style={{
+                                fontFamily: "monospace",
+                                fontSize: "0.74rem",
+                                wordBreak: "break-all",
+                                color: "#0f172a",
+                              }}
+                            >
+                              {dep.txHash ? `TxID: ${dep.txHash}` : "TxID: —"}
+                            </span>
+                            {dep.txHash && (
+                              <button
+                                type="button"
+                                className="adm-link-btn"
+                                title="Copy Transaction ID"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(dep.txHash);
+                                  setAlert({
+                                    type: "success",
+                                    text: `Copied TxID ${dep.txHash}`,
+                                  });
+                                }}
+                              >
+                                <FiCopy size={12} />
+                              </button>
+                            )}
+                          </div>
+                          {dep.receiptUrl ? (
+                            <div className="adm-receipt-inline">
+                              <img
+                                src={resolveMediaUrl(dep.receiptUrl)}
+                                alt={`USDT Receipt ${dep.referenceId}`}
+                                referrerPolicy="no-referrer"
+                                className="adm-receipt-thumb"
+                                onClick={() => setProofPreviewUrl(dep.receiptUrl)}
+                              />
+                              <button
+                                type="button"
+                                className="adm-receipt-btn"
+                                onClick={() => setProofPreviewUrl(dep.receiptUrl)}
+                              >
+                                <FiEye size={12} />
+                                <span>View Image</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: "0.72rem", color: "#94a3b8", marginTop: 4 }}>
+                              No screenshot image
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {dep.paymentUrl ? (
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 8,
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <a
+                                href={dep.paymentUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="adm-receipt-btn"
+                                style={{ textDecoration: "none", marginTop: 0 }}
+                              >
+                                <FiExternalLink size={12} />
+                                <span>Open Payin Link</span>
+                              </a>
+                              <button
+                                type="button"
+                                className="adm-link-btn"
+                                title="Copy Payin Link"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(dep.paymentUrl);
+                                  setAlert({
+                                    type: "success",
+                                    text: "ZettoPay payment link copied.",
+                                  });
+                                }}
+                              >
+                                <FiCopy size={12} />
+                                <span>Copy Link</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
+                              Order #{dep.gatewayOrderId || dep.referenceId}
+                            </div>
+                          )}
+                          {dep.paymentUrl && (
+                            <div
+                              style={{
+                                fontFamily: "monospace",
+                                fontSize: "0.7rem",
+                                color: "#64748b",
+                                marginTop: 4,
+                                wordBreak: "break-all",
+                              }}
+                            >
+                              {dep.paymentUrl}
+                            </div>
+                          )}
+                          {dep.txHash && (
+                            <div
+                              style={{
+                                fontFamily: "monospace",
+                                fontSize: "0.72rem",
+                                color: "#0f172a",
+                                marginTop: 3,
+                              }}
+                            >
+                              Txn: {dep.txHash}
+                            </div>
+                          )}
+                          {dep.receiptUrl && (
+                            <div className="adm-receipt-inline">
+                              <img
+                                src={resolveMediaUrl(dep.receiptUrl)}
+                                alt={`Receipt ${dep.referenceId}`}
+                                referrerPolicy="no-referrer"
+                                className="adm-receipt-thumb"
+                                onClick={() => setProofPreviewUrl(dep.receiptUrl)}
+                              />
+                              <button
+                                type="button"
+                                className="adm-receipt-btn"
+                                onClick={() => setProofPreviewUrl(dep.receiptUrl)}
+                              >
+                                <FiEye size={12} />
+                                <span>View Receipt</span>
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </td>
+                    <td style={{ fontWeight: 700 }}>
+                      <div>₹{formatInr(dep.amountInr)}</div>
+                      {isUsdt ? (
+                        <>
+                          <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#0f766e" }}>
+                            {Number(dep.amountUsdt) > 0
+                              ? `${dep.amountUsdt} USDT transferred`
+                              : "USDT pending review"}
+                          </div>
+                          {Number(dep.rateInr) > 0 && (
+                            <div style={{ fontSize: "0.7rem", fontWeight: 500, color: "#64748b" }}>
+                              @ ₹{formatInr(dep.rateInr)} / USDT
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        Number(dep.bonusInr) > 0 && (
+                          <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "#15803d" }}>
+                            +₹{formatInr(dep.bonusInr)} bonus · Total ₹
+                            {formatInr(totalPayinCredit)}
+                          </div>
+                        )
+                      )}
+                    </td>
+                    <td>
+                      <span className={`adm-badge ${dep.status}`}>{dep.status}</span>
+                    </td>
+                    <td>
+                      <div className="adm-act-group">
+                        {isDepositRow ? (
+                          <>
+                            {isUsdt && dep.status === "pending" ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="adm-act-btn approve"
+                                  disabled={busyDepositId === dep._id}
+                                  onClick={() => openReviewModal(dep)}
+                                >
+                                  <FiCheck size={13} />
+                                  <span>Review</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="adm-act-btn reject"
+                                  disabled={busyDepositId === dep._id}
+                                  onClick={() => handleReviewDeposit(dep._id, "failed")}
+                                  title="Reject USDT Deposit"
+                                >
+                                  <FiX size={13} />
+                                </button>
+                              </>
+                            ) : (
+                              <span style={{ color: "#94a3b8", fontSize: "0.74rem", marginRight: 4 }}>
+                                {!isUsdt && dep.status === "pending" ? "Auto Sync" : "Processed"}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="adm-act-btn reject"
+                              disabled={busyDepositId === dep._id}
+                              onClick={() => handleDeleteDeposit(dep)}
+                              title="Delete Deposit"
+                              aria-label={`Delete deposit ${dep.referenceId}`}
+                            >
+                              <FiTrash2 size={13} />
+                            </button>
+                          </>
+                        ) : (
+                          <span style={{ color: "#94a3b8", fontSize: "0.74rem" }}>Ledger</span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
@@ -1374,48 +1661,52 @@ const AdminDashboard = () => {
       />
 
       <aside
-        className={`adm-sidebar ${sidebarCollapsed ? "collapsed" : ""} ${
-          mobileMenuOpen ? "mobile-open" : ""
-        }`}
+        className={`adm-sidebar ${sidebarCollapsed ? "collapsed" : ""} ${mobileMenuOpen ? "mobile-open" : ""
+          }`}
       >
         <div className="adm-sidebar-brand">
           <div className="adm-sidebar-logo">
             <img src="/fanicon.png" alt="Zetto" />
             {!sidebarCollapsed && (
               <div>
-                <div className="adm-sidebar-brand-title">Zetto</div>
-                <div className="adm-sidebar-brand-tag">App Admin</div>
+                <div className="adm-sidebar-brand-title">Zetto App</div>
+                <div className="adm-sidebar-brand-tag">Admin Console</div>
               </div>
             )}
           </div>
         </div>
 
-        <nav className="adm-nav-list" aria-label="Admin Navigation">
-          {!sidebarCollapsed && <div className="adm-nav-section-label">Main</div>}
+        <nav className="adm-nav-list" aria-label="Admin navigation">
+          {!sidebarCollapsed && <div className="adm-nav-section-label">Operations</div>}
           {[
-            { key: "overview", label: "Overview", icon: <FiTrendingUp size={17} /> },
-            { key: "pricing", label: "USDT Pricing", icon: <FiSliders size={17} /> },
+            { key: "overview", label: "Overview", icon: <FiTrendingUp size={17} />, tone: "indigo" },
+            { key: "pricing", label: "USDT Pricing", icon: <FiSliders size={17} />, tone: "purple" },
             {
               key: "deposits",
               label: "Payin & Deposits",
               icon: <FiDollarSign size={17} />,
+              tone: "emerald",
               badge: pendingTotal > 0 ? pendingTotal : null,
             },
             {
               key: "payouts",
               label: "Payout Queue",
               icon: <FiArrowUpRight size={17} />,
+              tone: "amber",
               badge: pendingPayoutBadge > 0 ? pendingPayoutBadge : null,
             },
           ].map((item) => (
             <button
               key={item.key}
               type="button"
+              title={item.label}
               className={`adm-nav-btn ${activeTab === item.key ? "active" : ""}`}
               onClick={() => handleTabChange(item.key)}
             >
               <span className="adm-nav-btn-inner">
-                {item.icon}
+                <span className={`adm-nav-ico ${item.tone}`} style={{ display: "inline-flex" }}>
+                  {item.icon}
+                </span>
                 {!sidebarCollapsed && <span>{item.label}</span>}
               </span>
               {!sidebarCollapsed && item.badge && (
@@ -1424,28 +1715,29 @@ const AdminDashboard = () => {
             </button>
           ))}
 
-          {!sidebarCollapsed && (
-            <div className="adm-nav-section-label">Management</div>
-          )}
+          {!sidebarCollapsed && <div className="adm-nav-section-label">Users &amp; Comms</div>}
           {[
-            { key: "notifications", label: "Send Notification", icon: <FiBell size={17} /> },
-            { key: "users", label: "App Users", icon: <FiUsers size={17} /> },
             {
-              key: "frozen",
-              label: "Frozen Balances",
-              icon: <FiLock size={17} />,
+              key: "users",
+              label: "User Management",
+              icon: <FiUsers size={17} />,
+              tone: "sky",
               badge: activeFrozenCount,
             },
-            { key: "history", label: "Rate History", icon: <FiClock size={17} /> },
+            { key: "notifications", label: "Send Notification", icon: <FiBell size={17} />, tone: "cyan" },
+            { key: "history", label: "Rate History", icon: <FiClock size={17} />, tone: "violet" },
           ].map((item) => (
             <button
               key={item.key}
               type="button"
+              title={item.label}
               className={`adm-nav-btn ${activeTab === item.key ? "active" : ""}`}
               onClick={() => handleTabChange(item.key)}
             >
               <span className="adm-nav-btn-inner">
-                {item.icon}
+                <span className={`adm-nav-ico ${item.tone}`} style={{ display: "inline-flex" }}>
+                  {item.icon}
+                </span>
                 {!sidebarCollapsed && <span>{item.label}</span>}
               </span>
               {!sidebarCollapsed && item.badge > 0 && (
@@ -1462,14 +1754,16 @@ const AdminDashboard = () => {
             style={{ textDecoration: "none" }}
           >
             <span className="adm-nav-btn-inner">
-              <FiArrowUpRight size={17} />
+              <span className="adm-nav-ico emerald" style={{ display: "inline-flex" }}>
+                <FiArrowUpRight size={17} />
+              </span>
               {!sidebarCollapsed && <span>Open Wallet App</span>}
             </span>
           </Link>
           <button
             type="button"
             className="adm-nav-btn"
-            style={{ color: "#dc2626" }}
+            style={{ color: "#fda4af" }}
             onClick={handleLogout}
           >
             <span className="adm-nav-btn-inner">
@@ -1501,21 +1795,9 @@ const AdminDashboard = () => {
               <span>Admin</span>
               <span>/</span>
               <strong>
-                {activeTab === "overview"
-                  ? "Overview"
-                  : activeTab === "pricing"
-                  ? "USDT Pricing"
-                  : activeTab === "deposits"
-                  ? "Deposit Queue"
-                  : activeTab === "payouts"
-                  ? "Payouts"
-                  : activeTab === "notifications"
-                  ? "Send Notification"
-                  : activeTab === "users"
-                  ? "App Users"
-                  : activeTab === "frozen"
-                  ? "Frozen Balances"
-                  : "Rate History"}
+                {routeUserId
+                  ? `App Users / ${userDetails?.user?.name || "User Details"}`
+                  : TAB_TITLES[activeTab] || "Overview"}
               </strong>
             </div>
           </div>
@@ -1539,9 +1821,13 @@ const AdminDashboard = () => {
         <main className="adm-content">
           <div className="adm-toolbar">
             <div>
-              <h1 className="adm-page-title">Zetto App Control Center</h1>
+              <h1 className="adm-page-title">
+                {routeUserId
+                  ? userDetails?.user?.name || "App User Account"
+                  : TAB_TITLES[activeTab] || "Zetto App Control Center"}
+              </h1>
               <p className="adm-page-sub">
-                Live USDT/INR rate control, TRC20 deposit verification &amp; app user accounts
+                Live USDT/INR rate control, payin/payout verification, user moderation &amp; frozen balance controls
               </p>
             </div>
             <button
@@ -1578,84 +1864,381 @@ const AdminDashboard = () => {
             </div>
           )}
 
-          <section className="adm-stats-grid" aria-label="App Metrics">
-            <div className="adm-stat-card">
-              <div className="adm-stat-head">
-                <span className="adm-stat-icon purple">
-                  <FiTrendingUp size={18} />
-                </span>
-                <span className="adm-stat-tag">LIVE RATE</span>
-              </div>
-              <div className="adm-stat-label">Current USDT Price</div>
-              <div className="adm-stat-val">₹{formatInr(liveRate)}</div>
-              <div className="adm-stat-sub">
-                Network Fee: {liveConfig.usdtNetworkFee ?? 1} USDT
-              </div>
-            </div>
-
-            <div className="adm-stat-card">
-              <div className="adm-stat-head">
-                <span className="adm-stat-icon amber">
-                  <FiClock size={18} />
-                </span>
-                <span className="adm-stat-tag">QUEUE</span>
-              </div>
-              <div className="adm-stat-label">Pending Payins &amp; Payouts</div>
-              <div className="adm-stat-val">
-                {pendingTotal + (stats.pendingPayoutCount ?? pendingPayoutBadge)}
-              </div>
-              <div className="adm-stat-sub">
-                {pendingTotal} Payin ({stats.pendingUsdtCount || 0} USDT · {stats.pendingQrCount || 0} QR) ·{" "}
-                {stats.pendingPayoutCount ?? pendingPayoutBadge} Payout
-              </div>
-            </div>
-
-            <div className="adm-stat-card">
-              <div className="adm-stat-head">
-                <span className="adm-stat-icon green">
-                  <FiDollarSign size={18} />
-                </span>
-                <span className="adm-stat-tag">SETTLED</span>
-              </div>
-              <div className="adm-stat-label">Settled Payin Volume</div>
-              <div className="adm-stat-val">
-                ₹{formatInr((stats.completedUsdtInr || 0) + (stats.completedQrInr || 0))}
-              </div>
-              <div className="adm-stat-sub">
-                Payout Settled: ₹{formatInr(stats.completedPayoutInr || 0)}
-              </div>
-            </div>
-
-            <div className="adm-stat-card">
-              <div className="adm-stat-head">
-                <span className="adm-stat-icon blue">
-                  <FiUsers size={18} />
-                </span>
-                <span className="adm-stat-tag">ISOLATED</span>
-              </div>
-              <div className="adm-stat-label">App Users</div>
-              <div className="adm-stat-val">{stats.totalUsers || 0}</div>
+          {!routeUserId && (
+            <section className="adm-stats-grid" aria-label="App Metrics">
               <div
-                className="adm-stat-sub"
-                style={{ cursor: "pointer", color: activeFrozenCount > 0 ? "#b45309" : undefined }}
-                onClick={() => handleTabChange("frozen")}
+                className="adm-stat-card"
+                style={{ cursor: "pointer" }}
+                onClick={() => handleTabChange("pricing")}
               >
-                {activeFrozenCount > 0
-                  ? `Frozen: ₹${formatInr(totalFrozenAmount)} (${activeFrozenCount} holds)`
-                  : "0 active frozen holds"}
+                <div className="adm-stat-head">
+                  <span className="adm-stat-icon purple">
+                    <FiTrendingUp size={18} />
+                  </span>
+                  <span className="adm-stat-tag">LIVE RATE</span>
+                </div>
+                <div className="adm-stat-label">Current USDT Price</div>
+                <div className="adm-stat-val purple">₹{formatInr(liveRate)}</div>
+                <div className="adm-stat-sub">
+                  Network Fee: {liveConfig.usdtNetworkFee ?? 1} USDT
+                </div>
               </div>
-            </div>
-          </section>
 
-          {activeTab === "overview" && !userDetails && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-              <div className="adm-two-col">
-                {renderUsdtConfigCard()}
-                {renderDepositsPanel("Payin & Deposit Queue")}
+              <div
+                className="adm-stat-card"
+                style={{ cursor: "pointer" }}
+                onClick={() =>
+                  handleTabChange(pendingTotal > 0 ? "deposits" : "payouts")
+                }
+              >
+                <div className="adm-stat-head">
+                  <span className="adm-stat-icon amber">
+                    <FiClock size={18} />
+                  </span>
+                  <span className="adm-stat-tag">QUEUE</span>
+                </div>
+                <div className="adm-stat-label">Pending Queue</div>
+                <div className="adm-stat-val amber">
+                  {pendingTotal + (stats.pendingPayoutCount ?? pendingPayoutBadge)}
+                </div>
+                <div className="adm-stat-sub">
+                  {pendingTotal} Deposits ·{" "}
+                  {stats.pendingPayoutCount ?? pendingPayoutBadge} Payouts
+                </div>
               </div>
-              {renderPayoutsCard("Payout Requests & Proofs (/dashboard/payout)")}
-              {renderUsersCard("Registered App Users List")}
-              {renderFrozenBalancesCard("Active & Historical Frozen Balances", true)}
+
+              <div
+                className="adm-stat-card"
+                style={{ cursor: "pointer" }}
+                onClick={() => handleTabChange("deposits")}
+              >
+                <div className="adm-stat-head">
+                  <span className="adm-stat-icon green">
+                    <FiDollarSign size={18} />
+                  </span>
+                  <span className="adm-stat-tag">SETTLED</span>
+                </div>
+                <div className="adm-stat-label">Settled Payin Volume</div>
+                <div className="adm-stat-val green">
+                  ₹{formatInr((stats.completedUsdtInr || 0) + (stats.completedQrInr || 0))}
+                </div>
+                <div className="adm-stat-sub">
+                  Payouts: ₹{formatInr(stats.completedPayoutInr || 0)}
+                </div>
+              </div>
+
+              <div
+                className="adm-stat-card"
+                style={{ cursor: "pointer" }}
+                onClick={() => handleTabChange("users")}
+              >
+                <div className="adm-stat-head">
+                  <span className="adm-stat-icon blue">
+                    <FiUsers size={18} />
+                  </span>
+                  <span className="adm-stat-tag">USERS</span>
+                </div>
+                <div className="adm-stat-label">Total App Users</div>
+                <div className="adm-stat-val blue">{stats.totalUsers || 0}</div>
+                <div className="adm-stat-sub">Isolated AppUser accounts</div>
+              </div>
+
+              <div
+                className="adm-stat-card"
+                style={{ cursor: "pointer" }}
+                onClick={() =>
+                  handleTabChange("users", activeFrozenCount > 0 ? "frozen" : "all")
+                }
+              >
+                <div className="adm-stat-head">
+                  <span className="adm-stat-icon rose">
+                    <FiDatabase size={18} />
+                  </span>
+                  <span className="adm-stat-tag">WALLETS</span>
+                </div>
+                <div className="adm-stat-label">Total Users Balance</div>
+                <div className="adm-stat-val rose">
+                  ₹{formatInr(totalUsersWalletBalance)}
+                </div>
+                <div className="adm-stat-sub">
+                  {activeFrozenCount > 0
+                    ? `Frozen: ₹${formatInr(totalFrozenAmount)} (${activeFrozenCount})`
+                    : "Across all wallets"}
+                </div>
+              </div>
+            </section>
+          )}
+
+          {activeTab === "overview" && !routeUserId && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+              <section className="adm-sa-toolbar-card">
+                <div>
+                  <h2 style={{ margin: 0, fontSize: "1.02rem", fontWeight: 700, color: "#1b2559" }}>
+                    {pendingTotal + (stats.pendingPayoutCount ?? pendingPayoutBadge) > 0
+                      ? `${pendingTotal} Payins & ${stats.pendingPayoutCount ?? pendingPayoutBadge
+                      } Payouts awaiting action`
+                      : "All Payin & Payout queues are clear"}
+                  </h2>
+                  <p style={{ margin: "2px 0 0", fontSize: "0.8rem", color: "#64748b" }}>
+                    {stats.totalUsers || 0} AppUsers ·{" "}
+                    {activeFrozenCount > 0
+                      ? `₹${formatInr(totalFrozenAmount)} frozen across ${activeFrozenCount} holds`
+                      : "Zero frozen balance holds"}
+                  </p>
+                </div>
+
+                <div className="adm-quick-actions">
+                  <button
+                    type="button"
+                    className="adm-quick-btn primary"
+                    onClick={() => handleTabChange("payouts")}
+                  >
+                    <FiArrowUpRight size={14} />
+                    <span>+ Assign Payout</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="adm-quick-btn"
+                    onClick={() => handleTabChange("deposits")}
+                  >
+                    <FiDollarSign size={14} />
+                    <span>Review Deposits</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="adm-quick-btn"
+                    onClick={() => handleTabChange("users")}
+                  >
+                    <FiUsers size={14} />
+                    <span>Manage Users</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="adm-quick-btn"
+                    onClick={() => handleTabChange("users", "frozen")}
+                  >
+                    <FiLock size={14} />
+                    <span>Frozen Users ({activeFrozenCount})</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="adm-quick-btn"
+                    onClick={() => handleTabChange("notifications")}
+                  >
+                    <FiBell size={14} />
+                    <span>Send Alert</span>
+                  </button>
+                </div>
+              </section>
+
+              <div className="adm-sa-grid">
+                <section className="adm-panel-card">
+                  <div className="adm-panel-head">
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span className="adm-stat-icon amber" style={{ width: 32, height: 32, borderRadius: 8 }}>
+                        <FiAward size={16} />
+                      </span>
+                      <div>
+                        <h2 className="adm-panel-title">Top App Users</h2>
+                        <p className="adm-panel-sub">Highest wallet balances</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="adm-link-btn"
+                      onClick={() => handleTabChange("users")}
+                    >
+                      All Users <FiArrowRight size={12} />
+                    </button>
+                  </div>
+
+                  {topBalanceUsers.length === 0 ? (
+                    <div style={{ textAlign: "center", padding: "24px 12px", color: "#64748b", fontSize: "0.84rem" }}>
+                      No AppUsers found yet.
+                    </div>
+                  ) : (
+                    <div>
+                      {topBalanceUsers.map((u, idx) => (
+                        <div
+                          key={u._id}
+                          className="adm-lb-row"
+                          onClick={() => openUserDetails(u._id)}
+                        >
+                          <div className={`adm-lb-rank ${idx < 3 ? "top" : ""}`}>
+                            #{idx + 1}
+                          </div>
+                          <div className="adm-lb-info">
+                            <p className="adm-lb-name">{u.name || "App User"}</p>
+                            <span className="adm-lb-sub">{u.email}</span>
+                          </div>
+                          <div className="adm-lb-vol">
+                            ₹{formatInr(u.walletBalance)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="adm-panel-card">
+                  <div className="adm-panel-head">
+                    <div>
+                      <h2 className="adm-panel-title">Action Required &amp; Risk Queue</h2>
+                      <p className="adm-panel-sub">
+                        Urgent pending deposits, payout proofs &amp; active frozen holds
+                      </p>
+                    </div>
+                    <div style={{ display: "flex", gap: 10 }}>
+                      <button
+                        type="button"
+                        className="adm-link-btn"
+                        onClick={() => handleTabChange("deposits")}
+                      >
+                        Deposits <FiArrowRight size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-link-btn"
+                        onClick={() => handleTabChange("payouts")}
+                      >
+                        Payouts <FiArrowRight size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-link-btn"
+                        onClick={() => handleTabChange("users", "frozen")}
+                      >
+                        Frozen <FiArrowRight size={12} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {urgentDeposits.length === 0 &&
+                    urgentPayouts.length === 0 &&
+                    activeFrozenList.length === 0 ? (
+                    <div
+                      style={{
+                        textAlign: "center",
+                        padding: "28px 16px",
+                        color: "#64748b",
+                        fontSize: "0.84rem",
+                        background: "#f8fafc",
+                        borderRadius: 12,
+                      }}
+                    >
+                      No pending deposits, payout proofs, or active frozen holds.
+                    </div>
+                  ) : (
+                    <div className="adm-feed-list">
+                      {urgentDeposits.map((dep) => (
+                        <div key={dep._id} className="adm-feed-item">
+                          <div className="adm-feed-meta">
+                            <div className="adm-feed-title">
+                              <span
+                                className={`adm-method-pill ${dep.method === "usdt_trc20" ? "usdt" : "qr"
+                                  }`}
+                              >
+                                {dep.method === "usdt_trc20" ? "USDT" : "QR"}
+                              </span>
+                              <span>#{dep.referenceId}</span>
+                              <span>· ₹{formatInr(dep.amountInr)}</span>
+                            </div>
+                            <div className="adm-feed-sub">
+                              {dep.userId?.name || "App User"} ·{" "}
+                              {dep.txHash ? `TxID ${dep.txHash.slice(0, 14)}...` : "Awaiting sync"}
+                            </div>
+                          </div>
+                          <div className="adm-act-group">
+                            <button
+                              type="button"
+                              className="adm-act-btn approve"
+                              disabled={busyDepositId === dep._id}
+                              onClick={() => openReviewModal(dep)}
+                            >
+                              <FiCheck size={12} />
+                              <span>Review</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+
+                      {urgentPayouts.map((po) => (
+                        <div key={po._id} className="adm-feed-item">
+                          <div className="adm-feed-meta">
+                            <div className="adm-feed-title">
+                              <span className="adm-badge pending">{po.status}</span>
+                              <span>Payout #{po.payoutId}</span>
+                              <span>· ₹{formatInr(po.amount)}</span>
+                            </div>
+                            <div className="adm-feed-sub">
+                              {po.holder} · UTR: {po.utr || "Waiting proof"}
+                            </div>
+                          </div>
+                          <div className="adm-act-group">
+                            {po.screenshotUrl && (
+                              <button
+                                type="button"
+                                className="adm-act-btn view"
+                                onClick={() => setProofPreviewUrl(po.screenshotUrl)}
+                                title="View Proof"
+                              >
+                                <FiEye size={12} />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="adm-act-btn approve"
+                              disabled={busyPayoutId === po._id}
+                              onClick={() => handleReviewPayout(po._id, "completed")}
+                            >
+                              <FiCheck size={12} />
+                              <span>Settle</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+
+                      {activeFrozenList.slice(0, 3).map((item) => (
+                        <div key={`${item.userId}-${item.holdId}`} className="adm-hold-item">
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 700, fontSize: "0.84rem", color: "#92400e" }}>
+                              ₹{formatInr(item.amount)} frozen · {item.userName}
+                            </div>
+                            <div style={{ fontSize: "0.74rem", color: "#b45309" }}>
+                              {item.reason}
+                            </div>
+                          </div>
+                          <div className="adm-act-group">
+                            <button
+                              type="button"
+                              className="adm-act-btn approve"
+                              disabled={busyHoldId === item.holdId || busyUserId === item.userId}
+                              onClick={() =>
+                                handleUserAction(
+                                  item.userId,
+                                  {
+                                    action: "unfreeze",
+                                    holdId: item.holdId,
+                                    reason: `Resolved: ${item.reason}`,
+                                  },
+                                  item.holdId
+                                )
+                              }
+                            >
+                              <FiUnlock size={12} />
+                              <span>
+                                {busyHoldId === item.holdId ? "..." : "Unfreeze"}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              {renderPayinLedgerCard(6)}
             </div>
           )}
 
@@ -1713,10 +2296,7 @@ const AdminDashboard = () => {
           )}
 
           {activeTab === "deposits" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-              {renderDepositsPanel("All App Payin & Deposit Requests")}
-              {renderPayinLedgerCard()}
-            </div>
+            renderDepositsPanel("App Payin & Deposit Ledger")
           )}
 
           {activeTab === "payouts" && (
@@ -1733,9 +2313,30 @@ const AdminDashboard = () => {
 
                 <form onSubmit={handleCreatePayout} className="adm-form-stack">
                   <div className="adm-field">
-                    <label className="adm-label" htmlFor="pay-user">
-                      Select App User
-                    </label>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        marginBottom: 6,
+                      }}
+                    >
+                      <label className="adm-label" htmlFor="pay-user" style={{ marginBottom: 0 }}>
+                        Select App User
+                      </label>
+                      {payoutForm.userId && (
+                        <button
+                          type="button"
+                          className="adm-link-btn"
+                          onClick={handleAutoFillUserBank}
+                          disabled={autoFillingPayout}
+                        >
+                          {autoFillingPayout
+                            ? "Loading..."
+                            : "Auto-fill Linked Bank/UPI"}
+                        </button>
+                      )}
+                    </div>
                     <div className="adm-input-wrap">
                       <select
                         id="pay-user"
@@ -1979,7 +2580,10 @@ const AdminDashboard = () => {
                     <label className="adm-label" htmlFor="notif-body">
                       Message Body
                     </label>
-                    <div className="adm-input-wrap" style={{ alignItems: "flex-start", paddingTop: 10 }}>
+                    <div
+                      className="adm-input-wrap"
+                      style={{ height: "auto", alignItems: "flex-start", padding: "10px 12px" }}
+                    >
                       <textarea
                         id="notif-body"
                         rows={3}
@@ -2071,23 +2675,22 @@ const AdminDashboard = () => {
                               <div style={{ fontWeight: 600 }}>
                                 {n.userId?.name || "App User"}
                               </div>
-                              <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                                {n.createdAt
-                                  ? new Date(n.createdAt).toLocaleString("en-IN")
-                                  : ""}
+                              <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
+                                {n.userId?.email || ""}
                               </div>
                             </td>
                             <td>
                               <span
-                                className={`adm-method-pill ${
-                                  n.type === "usdt" ? "usdt" : "qr"
-                                }`}
+                                className={`adm-method-pill ${n.type === "usdt" ? "usdt" : "qr"
+                                  }`}
                               >
                                 {n.type}
                               </span>
                             </td>
                             <td>
-                              <span className={`adm-badge ${n.unread ? "pending" : "completed"}`}>
+                              <span
+                                className={`adm-badge ${n.unread ? "pending" : "completed"}`}
+                              >
                                 {n.unread ? "Unread" : "Read"}
                               </span>
                             </td>
@@ -2101,920 +2704,45 @@ const AdminDashboard = () => {
             </div>
           )}
 
-          {activeTab === "users" && !userDetails && renderUsersCard("Zetto App Users")}
+          {activeTab === "users" && !routeUserId && renderUsersCard("User Management")}
 
-          {activeTab === "frozen" && !userDetails && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-              <section className="adm-panel-card">
-                <div className="adm-panel-head">
-                  <div>
-                    <h2 className="adm-panel-title">Add Balance Hold / Freeze Reason</h2>
-                    <p className="adm-panel-sub">
-                      Freeze balance on any user wallet with a specific reason (supports multiple independent holds per user)
-                    </p>
-                  </div>
-                </div>
-
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!quickHoldForm.userId) {
-                      setAlert({ type: "error", text: "Please select a user first." });
-                      return;
-                    }
-                    handleUserAction(quickHoldForm.userId, {
-                      action: "hold",
-                      amount: Number(quickHoldForm.amount),
-                      reason: quickHoldForm.reason.trim(),
-                    });
-                  }}
-                  style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}
-                >
-                  <div className="adm-field" style={{ flex: "1 1 220px", marginBottom: 0 }}>
-                    <label className="adm-label" htmlFor="quick-hold-user">
-                      Select User
-                    </label>
-                    <select
-                      id="quick-hold-user"
-                      className="adm-input"
-                      style={{
-                        width: "100%",
-                        background: "#fff",
-                        border: "1px solid #cbd5e1",
-                        borderRadius: 10,
-                        padding: "9px 10px",
-                      }}
-                      value={quickHoldForm.userId}
-                      onChange={(e) =>
-                        setQuickHoldForm((p) => ({ ...p, userId: e.target.value }))
-                      }
-                      required
-                    >
-                      <option value="">-- Choose App User --</option>
-                      {usersList.map((u) => {
-                        const avail = Math.max(
-                          0,
-                          Number(u.walletBalance || 0) - Number(u.frozenAmount || 0)
-                        );
-                        return (
-                          <option key={u._id} value={u._id}>
-                            {u.name} ({u.email}) — Avail ₹{formatInr(avail)}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-
-                  <div className="adm-field" style={{ width: 150, marginBottom: 0 }}>
-                    <label className="adm-label" htmlFor="quick-hold-amount">
-                      Freeze Amount (₹)
-                    </label>
-                    <input
-                      id="quick-hold-amount"
-                      type="number"
-                      min="1"
-                      step="0.01"
-                      className="adm-input"
-                      style={{
-                        width: "100%",
-                        background: "#fff",
-                        border: "1px solid #cbd5e1",
-                        borderRadius: 10,
-                        padding: "9px 10px",
-                      }}
-                      placeholder="e.g. 2500"
-                      value={quickHoldForm.amount}
-                      onChange={(e) =>
-                        setQuickHoldForm((p) => ({ ...p, amount: e.target.value }))
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div className="adm-field" style={{ flex: "2 1 240px", marginBottom: 0 }}>
-                    <label className="adm-label" htmlFor="quick-hold-reason">
-                      Freeze Reason (Required)
-                    </label>
-                    <input
-                      id="quick-hold-reason"
-                      type="text"
-                      className="adm-input"
-                      style={{
-                        width: "100%",
-                        background: "#fff",
-                        border: "1px solid #cbd5e1",
-                        borderRadius: 10,
-                        padding: "9px 10px",
-                      }}
-                      placeholder="e.g. Pending UTR verification / Dispute TXN..."
-                      value={quickHoldForm.reason}
-                      onChange={(e) =>
-                        setQuickHoldForm((p) => ({ ...p, reason: e.target.value }))
-                      }
-                      required
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="adm-act-btn reject"
-                    style={{ height: 40, padding: "0 16px" }}
-                    disabled={Boolean(busyUserId)}
-                  >
-                    <FiLock size={14} />
-                    <span>{busyUserId ? "Freezing..." : "Freeze Balance"}</span>
-                  </button>
-                </form>
-              </section>
-
-              {renderFrozenBalancesCard("Frozen Balance List (Multi-Reason Holds)")}
-            </div>
+          {routeUserId && !userDetails && (
+            <section className="adm-panel-card" style={{ textAlign: "center", padding: 36 }}>
+              <p style={{ color: "#64748b", marginBottom: 14 }}>
+                Loading user account details...
+              </p>
+              <button
+                type="button"
+                className="adm-btn-secondary"
+                onClick={() => navigate("/admin/users")}
+              >
+                <FiArrowLeft size={14} />
+                <span>Back to Users</span>
+              </button>
+            </section>
           )}
 
-          {(activeTab === "overview" || activeTab === "users" || activeTab === "frozen") && userDetails && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-              <section className="adm-panel-card">
-                <div className="adm-panel-head" style={{ flexWrap: "wrap", gap: 12 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <button
-                      type="button"
-                      className="adm-btn-secondary"
-                      onClick={() => setUserDetails(null)}
-                    >
-                      <FiArrowLeft size={14} />
-                      <span>Back to Users</span>
-                    </button>
-                    <div>
-                      <h2 className="adm-panel-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span>{userDetails.user.name}</span>
-                        <span
-                          className={`adm-badge ${
-                            userDetails.user.isActive === false ? "failed" : "completed"
-                          }`}
-                        >
-                          {userDetails.user.isActive === false ? "Deactivated" : "Active"}
-                        </span>
-                        {userDetails.user.isBlocked && (
-                          <span className="adm-badge failed">Blocked</span>
-                        )}
-                      </h2>
-                      <p className="adm-panel-sub">
-                        {userDetails.user.email} · {userDetails.user.phoneNumber || "No Mobile"} · Joined{" "}
-                        {userDetails.user.createdAt
-                          ? new Date(userDetails.user.createdAt).toLocaleDateString("en-IN")
-                          : "—"}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="adm-btn-secondary"
-                    disabled={loadingUserDetails}
-                    onClick={() => loadUserDetails(userDetails.user._id)}
-                  >
-                    <FiRefreshCw size={14} />
-                    <span>{loadingUserDetails ? "Refreshing..." : "Refresh User"}</span>
-                  </button>
-                </div>
-
-                {userDetails.user.isBlocked && userDetails.user.blockReason && (
-                  <div className="adm-alert error" style={{ marginBottom: 14 }}>
-                    <strong>Block Reason:</strong> {userDetails.user.blockReason}
-                  </div>
-                )}
-
-                <div className="adm-stats-grid" style={{ marginBottom: 18 }}>
-                  <div className="adm-stat-card">
-                    <div className="adm-stat-label">Total Wallet Balance</div>
-                    <div className="adm-stat-val">
-                      ₹{formatInr(userDetails.user.walletBalance)}
-                    </div>
-                    <div className="adm-stat-sub">Payin Total: ₹{formatInr(userDetails.user.totalReceived || 0)}</div>
-                  </div>
-
-                  <div className="adm-stat-card">
-                    <div className="adm-stat-label">Available Balance</div>
-                    <div className="adm-stat-val" style={{ color: "#15803d" }}>
-                      ₹
-                      {formatInr(
-                        Math.max(
-                          0,
-                          Number(userDetails.user.walletBalance || 0) -
-                            Number(userDetails.user.frozenAmount || 0)
-                        )
-                      )}
-                    </div>
-                    <div className="adm-stat-sub">
-                      Payout Total: ₹{formatInr(userDetails.user.totalPayouts || 0)}
-                    </div>
-                  </div>
-
-                  <div className="adm-stat-card">
-                    <div className="adm-stat-label">Frozen / Hold Balance</div>
-                    <div className="adm-stat-val" style={{ color: "#b45309" }}>
-                      ₹{formatInr(userDetails.user.frozenAmount || 0)}
-                    </div>
-                    <div className="adm-stat-sub">
-                      {userDetails.user.holdReason || "No active balance hold"}
-                    </div>
-                  </div>
-
-                  <div className="adm-stat-card">
-                    <div className="adm-stat-label">Activity Summary</div>
-                    <div className="adm-stat-val">{userDetails.transactions?.length || 0}</div>
-                    <div className="adm-stat-sub">
-                      {userDetails.payins?.length || 0} Payins · {userDetails.payouts?.length || 0} Payouts
-                    </div>
-                  </div>
-                </div>
-
-                <div className="adm-two-col">
-                  <div
-                    style={{
-                      border: "1px solid #e2e8f0",
-                      borderRadius: 14,
-                      padding: 16,
-                      background: "#f8fafc",
-                    }}
-                  >
-                    <h3 className="adm-panel-title" style={{ fontSize: "0.95rem", marginBottom: 10 }}>
-                      Account Activation &amp; Block Controls
-                    </h3>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-                      <button
-                        type="button"
-                        className={`adm-act-btn ${
-                          userDetails.user.isActive === false ? "approve" : "reject"
-                        }`}
-                        disabled={
-                          busyUserId === userDetails.user._id ||
-                          String(userDetails.user._id) === String(user?.id)
-                        }
-                        onClick={() =>
-                          handleUserAction(userDetails.user._id, {
-                            action:
-                              userDetails.user.isActive === false ? "activate" : "deactivate",
-                          })
-                        }
-                      >
-                        <FiCheckCircle size={13} />
-                        <span>
-                          {userDetails.user.isActive === false
-                            ? "Activate Account"
-                            : "Deactivate Account"}
-                        </span>
-                      </button>
-
-                      {userDetails.user.isBlocked && (
-                        <button
-                          type="button"
-                          className="adm-act-btn approve"
-                          disabled={busyUserId === userDetails.user._id}
-                          onClick={() =>
-                            handleUserAction(userDetails.user._id, { action: "unblock" })
-                          }
-                        >
-                          <FiUnlock size={13} />
-                          <span>Unblock User</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {!userDetails.user.isBlocked && (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          handleUserAction(userDetails.user._id, {
-                            action: "block",
-                            reason: blockReasonInput.trim() || "Blocked by App Admin",
-                          });
-                        }}
-                        style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
-                      >
-                        <input
-                          type="text"
-                          className="adm-input"
-                          style={{
-                            flex: 1,
-                            minWidth: 180,
-                            background: "#fff",
-                            border: "1px solid #cbd5e1",
-                            borderRadius: 8,
-                            padding: "7px 10px",
-                          }}
-                          placeholder="Block reason (optional)"
-                          value={blockReasonInput}
-                          onChange={(e) => setBlockReasonInput(e.target.value)}
-                        />
-                        <button
-                          type="submit"
-                          className="adm-act-btn reject"
-                          disabled={
-                            busyUserId === userDetails.user._id ||
-                            String(userDetails.user._id) === String(user?.id)
-                          }
-                        >
-                          <FiXCircle size={13} />
-                          <span>Block User</span>
-                        </button>
-                      </form>
-                    )}
-                  </div>
-
-                  <div
-                    style={{
-                      border: "1px solid #e2e8f0",
-                      borderRadius: 14,
-                      padding: 16,
-                      background: "#f8fafc",
-                    }}
-                  >
-                    <h3 className="adm-panel-title" style={{ fontSize: "0.95rem", marginBottom: 10 }}>
-                      Hold / Frozen Balance Control
-                    </h3>
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        handleUserAction(userDetails.user._id, {
-                          action: "hold",
-                          amount: Number(holdForm.amount),
-                          reason: holdForm.reason.trim(),
-                        });
-                      }}
-                      style={{ display: "flex", flexDirection: "column", gap: 8 }}
-                    >
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <input
-                          type="number"
-                          min="1"
-                          step="0.01"
-                          className="adm-input"
-                          style={{
-                            width: 130,
-                            background: "#fff",
-                            border: "1px solid #cbd5e1",
-                            borderRadius: 8,
-                            padding: "7px 10px",
-                          }}
-                          placeholder="Hold ₹ Amount"
-                          value={holdForm.amount}
-                          onChange={(e) =>
-                            setHoldForm((p) => ({ ...p, amount: e.target.value }))
-                          }
-                          required
-                        />
-                        <input
-                          type="text"
-                          className="adm-input"
-                          style={{
-                            flex: 1,
-                            minWidth: 180,
-                            background: "#fff",
-                            border: "1px solid #cbd5e1",
-                            borderRadius: 8,
-                            padding: "7px 10px",
-                          }}
-                          placeholder="Reason for hold / freeze (required)"
-                          value={holdForm.reason}
-                          onChange={(e) =>
-                            setHoldForm((p) => ({ ...p, reason: e.target.value }))
-                          }
-                          required
-                        />
-                        <button
-                          type="submit"
-                          className="adm-act-btn reject"
-                          disabled={busyUserId === userDetails.user._id}
-                        >
-                          <FiLock size={13} />
-                          <span>Hold Balance</span>
-                        </button>
-                      </div>
-                    </form>
-
-                    {Array.isArray(userDetails.user.frozenHolds) &&
-                      userDetails.user.frozenHolds.filter((h) => h.status === "active").length > 0 && (
-                        <div
-                          style={{
-                            marginTop: 12,
-                            paddingTop: 10,
-                            borderTop: "1px dashed #cbd5e1",
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 8,
-                          }}
-                        >
-                          <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#92400e" }}>
-                            Active Frozen Holds (
-                            {userDetails.user.frozenHolds.filter((h) => h.status === "active").length}
-                            ) — Unfreeze solved item:
-                          </div>
-                          {userDetails.user.frozenHolds
-                            .filter((h) => h.status === "active")
-                            .map((h) => (
-                              <div
-                                key={h._id}
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "space-between",
-                                  gap: 10,
-                                  padding: "8px 10px",
-                                  borderRadius: 10,
-                                  background: "#fffbeb",
-                                  border: "1px solid #fde68a",
-                                }}
-                              >
-                                <div style={{ minWidth: 0 }}>
-                                  <div style={{ fontWeight: 700, fontSize: "0.84rem", color: "#92400e" }}>
-                                    ₹{formatInr(h.amount)} · {h.reason}
-                                  </div>
-                                  <div style={{ fontSize: "0.72rem", color: "#b45309" }}>
-                                    Held:{" "}
-                                    {h.heldAt
-                                      ? new Date(h.heldAt).toLocaleString("en-IN")
-                                      : "—"}
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  className="adm-act-btn approve"
-                                  disabled={
-                                    busyUserId === userDetails.user._id ||
-                                    busyHoldId === String(h._id)
-                                  }
-                                  onClick={() =>
-                                    handleUserAction(
-                                      userDetails.user._id,
-                                      {
-                                        action: "unfreeze",
-                                        holdId: h._id,
-                                        reason: `Resolved: ${h.reason}`,
-                                      },
-                                      String(h._id)
-                                    )
-                                  }
-                                >
-                                  <FiUnlock size={13} />
-                                  <span>
-                                    {busyHoldId === String(h._id) ? "Unfreezing..." : "Unfreeze"}
-                                  </span>
-                                </button>
-                              </div>
-                            ))}
-                        </div>
-                      )}
-
-                    {Number(userDetails.user.frozenAmount || 0) > 0 && (
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: 8,
-                          flexWrap: "wrap",
-                          alignItems: "center",
-                          marginTop: 10,
-                          paddingTop: 10,
-                          borderTop: "1px dashed #cbd5e1",
-                        }}
-                      >
-                        <input
-                          type="number"
-                          min="1"
-                          step="0.01"
-                          max={userDetails.user.frozenAmount}
-                          className="adm-input"
-                          style={{
-                            width: 165,
-                            background: "#fff",
-                            border: "1px solid #cbd5e1",
-                            borderRadius: 8,
-                            padding: "6px 10px",
-                          }}
-                          placeholder={`Unfreeze ₹ (max ${userDetails.user.frozenAmount})`}
-                          value={unfreezeInput}
-                          onChange={(e) => setUnfreezeInput(e.target.value)}
-                        />
-                        <button
-                          type="button"
-                          className="adm-act-btn approve"
-                          disabled={busyUserId === userDetails.user._id}
-                          onClick={() =>
-                            handleUserAction(userDetails.user._id, {
-                              action: "unfreeze",
-                              amount: Number(unfreezeInput) > 0 ? Number(unfreezeInput) : 0,
-                            })
-                          }
-                        >
-                          <FiUnlock size={13} />
-                          <span>
-                            {Number(unfreezeInput) > 0
-                              ? `Unfreeze ₹${unfreezeInput}`
-                              : "Unfreeze All Frozen"}
-                          </span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </section>
-
-              <section className="adm-panel-card">
-                <div className="adm-panel-head" style={{ flexWrap: "wrap", gap: 10 }}>
-                  <div>
-                    <h3 className="adm-panel-title">User Financial Activity</h3>
-                    <p className="adm-panel-sub">
-                      Inspect Payin deposits, Payout settlements, full ledger history, and linked bank/UPI details
-                    </p>
-                  </div>
-                  <div className="adm-seg-group" role="tablist" aria-label="User activity tabs">
-                    {[
-                      { key: "payins", label: `Payin (${userDetails.payins?.length || 0})` },
-                      { key: "payouts", label: `Payout (${userDetails.payouts?.length || 0})` },
-                      {
-                        key: "history",
-                        label: `Transactions (${userDetails.transactions?.length || 0})`,
-                      },
-                      {
-                        key: "holds",
-                        label: `Frozen Holds (${(userDetails.user?.frozenHolds || []).length})`,
-                      },
-                      { key: "accounts", label: "Bank & UPI" },
-                    ].map((t) => (
-                      <button
-                        key={t.key}
-                        type="button"
-                        className={`adm-seg-btn ${userDetailTab === t.key ? "active" : ""}`}
-                        onClick={() => setUserDetailTab(t.key)}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {userDetailTab === "payins" && (
-                  <div className="adm-table-wrap">
-                    <table className="adm-table">
-                      <thead>
-                        <tr>
-                          <th>Ref ID</th>
-                          <th>Method</th>
-                          <th>TxID / Order</th>
-                          <th>Amount</th>
-                          <th>Status</th>
-                          <th>Date</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(userDetails.payins || []).length === 0 ? (
-                          <tr>
-                            <td colSpan={6} style={{ textAlign: "center", color: "#64748b", padding: 32 }}>
-                              No Payin records found for this user.
-                            </td>
-                          </tr>
-                        ) : (
-                          userDetails.payins.map((dep) => (
-                            <tr key={dep._id}>
-                              <td style={{ fontWeight: 700, fontFamily: "monospace" }}>
-                                #{dep.referenceId}
-                              </td>
-                              <td>
-                                <span
-                                  className={`adm-method-pill ${
-                                    dep.method === "usdt_trc20" ? "usdt" : "qr"
-                                  }`}
-                                >
-                                  {dep.method === "usdt_trc20" ? "USDT TRC20" : "ZettoPay QR"}
-                                </span>
-                              </td>
-                              <td>
-                                <div style={{ fontFamily: "monospace", fontSize: "0.75rem" }}>
-                                  {dep.txHash || dep.gatewayOrderId || "—"}
-                                </div>
-                                {dep.receiptUrl && (
-                                  <button
-                                    type="button"
-                                    className="adm-receipt-btn"
-                                    onClick={() => setProofPreviewUrl(dep.receiptUrl)}
-                                  >
-                                    <FiEye size={12} />
-                                    <span>View Receipt</span>
-                                  </button>
-                                )}
-                              </td>
-                              <td style={{ fontWeight: 700 }}>
-                                <div>₹{formatInr(dep.amountInr)}</div>
-                                {Number(dep.amountUsdt) > 0 && (
-                                  <div style={{ fontSize: "0.75rem", color: "#0f766e" }}>
-                                    {dep.amountUsdt} USDT
-                                  </div>
-                                )}
-                              </td>
-                              <td>
-                                <span className={`adm-badge ${dep.status}`}>{dep.status}</span>
-                              </td>
-                              <td style={{ fontSize: "0.76rem", color: "#64748b" }}>
-                                {dep.createdAt
-                                  ? new Date(dep.createdAt).toLocaleString("en-IN")
-                                  : "—"}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {userDetailTab === "payouts" && (
-                  <div className="adm-table-wrap">
-                    <table className="adm-table">
-                      <thead>
-                        <tr>
-                          <th>Payout ID</th>
-                          <th>Beneficiary</th>
-                          <th>UTR &amp; Proof</th>
-                          <th>Amount</th>
-                          <th>Status</th>
-                          <th>Date</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(userDetails.payouts || []).length === 0 ? (
-                          <tr>
-                            <td colSpan={6} style={{ textAlign: "center", color: "#64748b", padding: 32 }}>
-                              No Payout records found for this user.
-                            </td>
-                          </tr>
-                        ) : (
-                          userDetails.payouts.map((po) => (
-                            <tr key={po._id}>
-                              <td style={{ fontWeight: 700, fontFamily: "monospace" }}>
-                                #{po.payoutId}
-                              </td>
-                              <td>
-                                <div style={{ fontWeight: 600 }}>{po.holder || "—"}</div>
-                                <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
-                                  {po.accountNumber || po.upiId || "—"} {po.ifsc ? `(${po.ifsc})` : ""}
-                                </div>
-                              </td>
-                              <td>
-                                <div style={{ fontFamily: "monospace", fontSize: "0.75rem" }}>
-                                  {po.utr || "—"}
-                                </div>
-                                {po.screenshotUrl && (
-                                  <button
-                                    type="button"
-                                    className="adm-receipt-btn"
-                                    onClick={() => setProofPreviewUrl(po.screenshotUrl)}
-                                  >
-                                    <FiEye size={12} />
-                                    <span>View Proof</span>
-                                  </button>
-                                )}
-                              </td>
-                              <td style={{ fontWeight: 700 }}>₹{formatInr(po.amount)}</td>
-                              <td>
-                                <span className={`adm-badge ${po.status}`}>{po.status}</span>
-                              </td>
-                              <td style={{ fontSize: "0.76rem", color: "#64748b" }}>
-                                {po.createdAt
-                                  ? new Date(po.createdAt).toLocaleString("en-IN")
-                                  : "—"}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {userDetailTab === "history" && (
-                  <div className="adm-table-wrap">
-                    <table className="adm-table">
-                      <thead>
-                        <tr>
-                          <th>Tx ID</th>
-                          <th>Type</th>
-                          <th>Method &amp; Ref</th>
-                          <th>Amount</th>
-                          <th>Status</th>
-                          <th>Date</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(userDetails.transactions || []).length === 0 ? (
-                          <tr>
-                            <td colSpan={6} style={{ textAlign: "center", color: "#64748b", padding: 32 }}>
-                              No transactions recorded for this user.
-                            </td>
-                          </tr>
-                        ) : (
-                          userDetails.transactions.map((tx) => (
-                            <tr key={`${tx.category}-${tx.id}`}>
-                              <td style={{ fontWeight: 700, fontFamily: "monospace" }}>
-                                #{tx.id}
-                              </td>
-                              <td>
-                                <span
-                                  className={`adm-method-pill ${
-                                    tx.category === "usdt" ? "usdt" : "qr"
-                                  }`}
-                                >
-                                  {tx.category}
-                                </span>
-                              </td>
-                              <td>
-                                <div style={{ fontWeight: 600 }}>{tx.title}</div>
-                                <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
-                                  {tx.method} · {tx.referenceValue}
-                                </div>
-                              </td>
-                              <td
-                                style={{
-                                  fontWeight: 700,
-                                  color: tx.sign === "+" ? "#15803d" : "#0f172a",
-                                }}
-                              >
-                                {tx.sign}₹{formatInr(tx.amount)}
-                              </td>
-                              <td>
-                                <span className={`adm-badge ${tx.status}`}>{tx.status}</span>
-                              </td>
-                              <td style={{ fontSize: "0.76rem", color: "#64748b" }}>
-                                {tx.createdAt
-                                  ? new Date(tx.createdAt).toLocaleString("en-IN")
-                                  : "—"}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {userDetailTab === "holds" && (
-                  <div className="adm-table-wrap">
-                    <table className="adm-table">
-                      <thead>
-                        <tr>
-                          <th>Amount</th>
-                          <th>Reason</th>
-                          <th>Held Date</th>
-                          <th>Status</th>
-                          <th>Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(userDetails.user?.frozenHolds || []).length === 0 ? (
-                          <tr>
-                            <td
-                              colSpan={5}
-                              style={{ textAlign: "center", color: "#64748b", padding: 30 }}
-                            >
-                              No frozen balance holds recorded for this user.
-                            </td>
-                          </tr>
-                        ) : (
-                          userDetails.user.frozenHolds.map((h) => (
-                            <tr key={h._id}>
-                              <td style={{ fontWeight: 700, color: "#b45309" }}>
-                                ₹{formatInr(h.amount)}
-                              </td>
-                              <td>
-                                <div style={{ fontWeight: 600 }}>{h.reason}</div>
-                                {h.status === "unfrozen" && h.unfreezeNote && (
-                                  <div style={{ fontSize: "0.74rem", color: "#15803d" }}>
-                                    {h.unfreezeNote}
-                                  </div>
-                                )}
-                              </td>
-                              <td style={{ fontSize: "0.76rem", color: "#64748b" }}>
-                                <div>
-                                  {h.heldAt
-                                    ? new Date(h.heldAt).toLocaleString("en-IN")
-                                    : "—"}
-                                </div>
-                                {h.status === "unfrozen" && h.unfrozenAt && (
-                                  <div style={{ color: "#15803d" }}>
-                                    Unfrozen: {new Date(h.unfrozenAt).toLocaleString("en-IN")}
-                                  </div>
-                                )}
-                              </td>
-                              <td>
-                                <span
-                                  className={`adm-badge ${
-                                    h.status === "active" ? "pending" : "completed"
-                                  }`}
-                                >
-                                  {h.status === "active" ? "Active Hold" : "Unfrozen"}
-                                </span>
-                              </td>
-                              <td>
-                                {h.status === "active" ? (
-                                  <button
-                                    type="button"
-                                    className="adm-act-btn approve"
-                                    disabled={
-                                      busyUserId === userDetails.user._id ||
-                                      busyHoldId === String(h._id)
-                                    }
-                                    onClick={() =>
-                                      handleUserAction(
-                                        userDetails.user._id,
-                                        {
-                                          action: "unfreeze",
-                                          holdId: h._id,
-                                          reason: `Resolved: ${h.reason}`,
-                                        },
-                                        String(h._id)
-                                      )
-                                    }
-                                  >
-                                    <FiUnlock size={13} />
-                                    <span>
-                                      {busyHoldId === String(h._id)
-                                        ? "Unfreezing..."
-                                        : "Unfreeze"}
-                                    </span>
-                                  </button>
-                                ) : (
-                                  <span style={{ color: "#94a3b8", fontSize: "0.75rem" }}>
-                                    Resolved
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {userDetailTab === "accounts" && (
-                  <div className="adm-two-col">
-                    <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, padding: 14 }}>
-                      <h4 className="adm-panel-title" style={{ fontSize: "0.9rem", marginBottom: 10 }}>
-                        Linked Bank Accounts ({userDetails.profile?.bankAccounts?.length || 0})
-                      </h4>
-                      {(userDetails.profile?.bankAccounts || []).length === 0 ? (
-                        <div style={{ color: "#64748b", fontSize: "0.82rem" }}>
-                          No bank accounts linked.
-                        </div>
-                      ) : (
-                        userDetails.profile.bankAccounts.map((acc) => (
-                          <div
-                            key={acc._id}
-                            style={{
-                              padding: "8px 0",
-                              borderBottom: "1px solid #f1f5f9",
-                              fontSize: "0.82rem",
-                            }}
-                          >
-                            <div style={{ fontWeight: 700 }}>
-                              {acc.bankName} {acc.isPrimary ? "(Primary)" : ""}
-                            </div>
-                            <div style={{ color: "#475569" }}>
-                              {acc.holderName} · {acc.accountNumber} · {acc.ifsc}
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-
-                    <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, padding: 14 }}>
-                      <h4 className="adm-panel-title" style={{ fontSize: "0.9rem", marginBottom: 10 }}>
-                        Linked UPI IDs ({userDetails.profile?.upiIds?.length || 0})
-                      </h4>
-                      {(userDetails.profile?.upiIds || []).length === 0 ? (
-                        <div style={{ color: "#64748b", fontSize: "0.82rem" }}>
-                          No UPI IDs linked.
-                        </div>
-                      ) : (
-                        userDetails.profile.upiIds.map((u) => (
-                          <div
-                            key={u._id}
-                            style={{
-                              padding: "8px 0",
-                              borderBottom: "1px solid #f1f5f9",
-                              fontSize: "0.82rem",
-                            }}
-                          >
-                            <div style={{ fontWeight: 700 }}>
-                              {u.handle} {u.isPrimary ? "(Primary)" : ""}
-                            </div>
-                            <div style={{ color: "#475569" }}>{u.bankLabel}</div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                )}
-              </section>
-            </div>
+          {routeUserId && userDetails && (
+            <AdminUserDetailsView
+              key={routeUserId}
+              userDetails={userDetails}
+              currentAdminId={user?.id}
+              loadingUserDetails={loadingUserDetails}
+              userDetailTab={userDetailTab}
+              setUserDetailTab={setUserDetailTab}
+              blockReasonInput={blockReasonInput}
+              setBlockReasonInput={setBlockReasonInput}
+              holdForm={holdForm}
+              setHoldForm={setHoldForm}
+              unfreezeInput={unfreezeInput}
+              setUnfreezeInput={setUnfreezeInput}
+              busyUserId={busyUserId}
+              busyHoldId={busyHoldId}
+              onBack={() => navigate("/admin/users")}
+              onRefreshUser={loadUserDetails}
+              onUserAction={handleUserAction}
+              onPreviewProof={setProofPreviewUrl}
+            />
           )}
 
           {activeTab === "history" && (
@@ -3086,8 +2814,8 @@ const AdminDashboard = () => {
           <div className="adm-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="adm-panel-head" style={{ marginBottom: 14 }}>
               <div>
-                <h3 className="adm-panel-title">Payout Transfer Screenshot</h3>
-                <p className="adm-panel-sub">Uploaded confirmation receipt</p>
+                <h3 className="adm-panel-title">Transaction Screenshot</h3>
+                <p className="adm-panel-sub">Uploaded transfer / deposit receipt image</p>
               </div>
               <button
                 type="button"
@@ -3100,9 +2828,21 @@ const AdminDashboard = () => {
             </div>
             <img
               src={resolveMediaUrl(proofPreviewUrl)}
-              alt="Payout confirmation proof"
+              alt="Uploaded transfer receipt"
+              referrerPolicy="no-referrer"
               className="adm-modal-img"
             />
+            <div style={{ textAlign: "right", marginTop: -6 }}>
+              <a
+                href={resolveMediaUrl(proofPreviewUrl)}
+                target="_blank"
+                rel="noreferrer"
+                className="adm-link-btn"
+              >
+                <span>Open full image</span>
+                <FiExternalLink size={12} />
+              </a>
+            </div>
           </div>
         </div>
       )}
@@ -3135,11 +2875,12 @@ const AdminDashboard = () => {
               </button>
             </div>
 
-            {reviewModal.receiptUrl && (
+            {reviewModal.receiptUrl ? (
               <div>
                 <img
                   src={resolveMediaUrl(reviewModal.receiptUrl)}
-                  alt="Deposit receipt"
+                  alt="USDT deposit screenshot"
+                  referrerPolicy="no-referrer"
                   className="adm-modal-img"
                 />
                 <div style={{ textAlign: "right", marginTop: -8, marginBottom: 12 }}>
@@ -3158,6 +2899,21 @@ const AdminDashboard = () => {
                     Open full image <FiExternalLink size={12} />
                   </a>
                 </div>
+              </div>
+            ) : (
+              <div
+                style={{
+                  background: "#f8fafc",
+                  border: "1px dashed #cbd5e1",
+                  borderRadius: 10,
+                  padding: "12px 14px",
+                  marginBottom: 14,
+                  fontSize: "0.78rem",
+                  color: "#64748b",
+                  textAlign: "center",
+                }}
+              >
+                No screenshot image uploaded for this deposit.
               </div>
             )}
 
@@ -3183,6 +2939,37 @@ const AdminDashboard = () => {
                     {reviewModal.note}
                   </div>
                 )}
+              </div>
+            )}
+
+            {reviewModal.method === "usdt_trc20" && (
+              <div className="adm-field">
+                <label className="adm-label" htmlFor="modal-credit-usdt">
+                  USDT Quantity (Auto-calculates INR @ ₹
+                  {formatInr(reviewModal.rateInr || liveRate)}/USDT)
+                </label>
+                <div className="adm-input-wrap">
+                  <span style={{ fontWeight: 700, color: "#0f766e" }}>₮</span>
+                  <input
+                    id="modal-credit-usdt"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className="adm-input"
+                    placeholder="Enter USDT amount from screenshot"
+                    value={creditUsdtInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCreditUsdtInput(val);
+                      const num = Number(val);
+                      const effectiveRate = Number(reviewModal.rateInr || liveRate || 84.5);
+                      if (Number.isFinite(num) && num > 0) {
+                        setCreditInrInput((num * effectiveRate).toFixed(2));
+                      }
+                    }}
+                    disabled={reviewModal.status !== "pending"}
+                  />
+                </div>
               </div>
             )}
 
@@ -3214,7 +3001,12 @@ const AdminDashboard = () => {
                   style={{ height: 42, justifyContent: "center", fontSize: "0.85rem" }}
                   disabled={busyDepositId === reviewModal._id}
                   onClick={() =>
-                    handleReviewDeposit(reviewModal._id, "completed", creditInrInput)
+                    handleReviewDeposit(
+                      reviewModal._id,
+                      "completed",
+                      creditInrInput,
+                      creditUsdtInput
+                    )
                   }
                 >
                   <FiCheckCircle size={15} />

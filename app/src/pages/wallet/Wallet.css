@@ -20,6 +20,25 @@
   padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
 }
 
+.wallet-shell.with-sticky-cta {
+  padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+}
+
+.deposit-sticky-bar {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 430px;
+  padding: 12px 18px calc(16px + env(safe-area-inset-bottom, 0px));
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid #eceef5;
+  box-shadow: 0 -8px 24px rgba(17, 24, 39, 0.06);
+  z-index: 40;
+}
+
 /* Top Headers */
 .wallet-home-header {
   display: flex;
@@ -192,8 +211,8 @@
 /* Quick Actions Grid */
 .wallet-actions-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 9px;
   margin-bottom: 14px;
 }
 
@@ -201,11 +220,11 @@
   background-color: #ffffff;
   border: 1px solid #eff1f7;
   border-radius: 16px;
-  padding: 14px 8px;
+  padding: 13px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   text-decoration: none;
   box-shadow: 0 6px 18px rgba(17, 24, 39, 0.035);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
@@ -427,7 +446,8 @@
   font-weight: 600;
 }
 
-.wallet-status-pill.completed {
+.wallet-status-pill.completed,
+.wallet-status-pill.successful {
   background-color: #dcfce7;
   color: #15803d;
 }
@@ -445,6 +465,11 @@
 .wallet-status-pill.failed {
   background-color: #fee2e2;
   color: #dc2626;
+}
+
+.wallet-status-pill.expired {
+  background-color: #f3f4f6;
+  color: #6b7280;
 }
 
 /* Segment & Filter Pills (Transactions) */
@@ -699,21 +724,101 @@
   gap: 8px;
 }
 
+.deposit-bonus-banner {
+  border-radius: 18px;
+  padding: 15px 16px;
+  background: linear-gradient(135deg, #065f46 0%, #047857 52%, #0d9488 100%);
+  color: #ffffff;
+  box-shadow: 0 10px 24px rgba(4, 120, 87, 0.22);
+}
+
+.deposit-bonus-badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  background-color: rgba(255, 255, 255, 0.18);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+
+.deposit-bonus-title {
+  font-size: 1rem;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.deposit-bonus-sub {
+  font-size: 0.77rem;
+  line-height: 1.42;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.deposit-breakdown-card {
+  border-radius: 16px;
+  padding: 13px 16px;
+  background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+  border: 1px solid #a7f3d0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deposit-breakdown-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: #065f46;
+}
+
+.deposit-breakdown-row.bonus strong {
+  color: #047857;
+}
+
+.deposit-breakdown-row.total {
+  padding-top: 8px;
+  border-top: 1px dashed #6ee7b7;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #064e3b;
+}
+
 .deposit-chip {
   border: none;
-  border-radius: 9999px;
+  border-radius: 12px;
   padding: 7px 6px;
   font-size: 0.76rem;
   font-weight: 600;
   background-color: #f0eeff;
   color: #4f40e8;
   cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
   transition: all 0.15s ease;
+}
+
+.deposit-chip-bonus {
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: #047857;
 }
 
 .deposit-chip.active {
   background-color: #4f40e8;
   color: #ffffff;
+}
+
+.deposit-chip.active .deposit-chip-bonus {
+  color: #a7f3d0;
+}
+
+.deposit-info-icon.bonus {
+  background-color: #dcfce7;
+  color: #15803d;
 }
 
 .deposit-info-heading {
@@ -1182,8 +1287,205 @@
 }
 
 /* Payout Request Cards */
+.payout-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.payout-live-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background-color: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.payout-activation-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 0.69rem;
+  font-weight: 700;
+}
+
+.payout-activation-pill.active {
+  background-color: #ecfdf5;
+  border: 1px solid #86efac;
+  color: #15803d;
+}
+
+.payout-activation-pill.locked {
+  background-color: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #b45309;
+}
+
+.sheet-activation-card {
+  margin-bottom: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border: 1px solid #fcd34d;
+  color: #78350f;
+}
+
+.sheet-activation-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #92400e;
+  margin-bottom: 6px;
+}
+
+.sheet-activation-desc {
+  margin: 0 0 10px;
+  font-size: 0.77rem;
+  line-height: 1.45;
+  color: #78350f;
+}
+
+.sheet-activation-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: rgba(180, 83, 9, 0.16);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.sheet-activation-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #f59e0b 0%, #d97706 100%);
+  transition: width 0.25s ease;
+}
+
+.sheet-activation-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #92400e;
+}
+
+.payout-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: #10b981;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  animation: payoutLivePulse 1.8s infinite;
+}
+
+@keyframes payoutLivePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  }
+
+  70% {
+    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes payoutCardEnter {
+  0% {
+    opacity: 0;
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin-bottom: -14px;
+    border-color: #c7d2fe;
+    background-color: #eef2ff;
+    transform: translateY(-18px) scale(0.96);
+  }
+
+  65% {
+    opacity: 1;
+    max-height: 150px;
+    padding-top: 16px;
+    padding-bottom: 16px;
+    margin-bottom: 0;
+    border-color: #c7d2fe;
+    background-color: #f5f7ff;
+    transform: translateY(0) scale(1);
+  }
+
+  100% {
+    opacity: 1;
+    max-height: 150px;
+    padding-top: 16px;
+    padding-bottom: 16px;
+    margin-bottom: 0;
+    border-color: #eff1f7;
+    background-color: #ffffff;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes payoutCardLeave {
+  0% {
+    opacity: 1;
+    max-height: 135px;
+    padding-top: 16px;
+    padding-bottom: 16px;
+    margin-bottom: 0;
+    transform: translateX(0) scale(1);
+  }
+
+  35% {
+    opacity: 0.45;
+    max-height: 135px;
+    padding-top: 16px;
+    padding-bottom: 16px;
+    margin-bottom: 0;
+    transform: translateX(18px) scale(0.97);
+  }
+
+  100% {
+    opacity: 0;
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin-bottom: -14px;
+    border-width: 0;
+    transform: translateX(32px) scale(0.94);
+  }
+}
+
+@keyframes payoutStatusPulse {
+  0% {
+    transform: scale(1);
+  }
+
+  40% {
+    transform: scale(1.016);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
 .payout-subtitle {
-  margin: -6px 0 16px;
+  margin: -4px 0 14px;
   font-size: 0.8rem;
   color: #6b7280;
   line-height: 1.45;
@@ -1194,7 +1496,74 @@
   border: 1px solid #eff1f7;
   border-radius: 18px;
   padding: 16px;
+  overflow: hidden;
+  will-change: transform, opacity, max-height;
   box-shadow: 0 8px 22px rgba(17, 24, 39, 0.04);
+  transition: border-color 0.3s ease, background-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.payout-card-entering {
+  animation: payoutCardEnter 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.payout-card-leaving {
+  pointer-events: none;
+  animation: payoutCardLeave 0.52s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.payout-card-pulse {
+  animation: payoutStatusPulse 0.42s ease-out;
+}
+
+.payout-card-paid {
+  border-color: #bbf7d0;
+  background-color: #f7fef9;
+}
+
+.payout-card-processing {
+  border-color: #ddd6fe;
+  background-color: #faf8ff;
+}
+
+.payout-processing-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background-color: #ede9fe;
+  border: 1px solid #ddd6fe;
+  color: #5b21b6;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.payout-processing-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  border: 2px solid rgba(91, 33, 182, 0.25);
+  border-top-color: #5b21b6;
+  animation: payoutSpin 0.8s linear infinite;
+}
+
+@keyframes payoutSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sheet-hidden-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background-color: #f3f4f6;
+  color: #4b5563;
+  font-size: 0.7rem;
+  font-weight: 600;
+  flex-shrink: 0;
 }
 
 .payout-card-top {
@@ -1209,6 +1578,13 @@
   font-size: 0.9rem;
   font-weight: 700;
   color: #111827;
+}
+
+.payout-holder-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #374151;
+  margin-top: 2px;
 }
 
 .payout-req-date {
@@ -1231,6 +1607,46 @@
   letter-spacing: -0.02em;
 }
 
+.payout-commission-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background-color: #ecfdf5;
+  color: #047857;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.sheet-commission-card {
+  margin-bottom: 12px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+  border: 1px solid #a7f3d0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sheet-commission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: #065f46;
+}
+
+.sheet-commission-row.total {
+  padding-top: 6px;
+  border-top: 1px dashed #6ee7b7;
+  font-weight: 700;
+  font-size: 0.84rem;
+  color: #064e3b;
+}
+
 .payout-pay-btn {
   border: none;
   border-radius: 10px;
@@ -1238,8 +1654,8 @@
   color: #ffffff;
   font-size: 0.8rem;
   font-weight: 700;
-  letter-spacing: 0.03em;
-  padding: 9px 20px;
+  letter-spacing: 0.02em;
+  padding: 9px 18px;
   cursor: pointer;
   box-shadow: 0 6px 14px rgba(79, 64, 232, 0.28);
   transition: background-color 0.15s ease, transform 0.12s ease;
@@ -1253,10 +1669,67 @@
   transform: scale(0.97);
 }
 
+.payout-retry-btn {
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background-color: #fff1f2;
+  color: #be123c;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 8px 14px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.payout-retry-btn:hover {
+  background-color: #ffe4e6;
+}
+
+.payout-retry-btn:active {
+  transform: scale(0.97);
+}
+
+.payout-paid-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  background-color: #ecfdf5;
+  border: 1px solid #bbf7d0;
+  color: #15803d;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.payout-expired-label {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px;
+  border-radius: 10px;
+  background-color: #f3f4f6;
+  color: #6b7280;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: not-allowed;
+}
+
 .payout-settled-label {
   font-size: 0.82rem;
   font-weight: 500;
   color: #6b7280;
+}
+
+.payout-sheet-notice {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
 }
 
 /* Pay Bottom Sheet Overlay */
@@ -1446,13 +1919,25 @@
 }
 
 @keyframes sheetFadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes sheetSlideUp {
-  from { transform: translateY(28px); opacity: 0.8; }
-  to { transform: translateY(0); opacity: 1; }
+  from {
+    transform: translateY(28px);
+    opacity: 0.8;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 
 /* Dashboard Skeleton & Error States */
@@ -1511,6 +1996,92 @@
 }
 
 @keyframes walletShimmer {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
+  from {
+    background-position: 200% 0;
+  }
+
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Payin Empty Page with Animated GIF */
+.payin-empty-card {
+  padding: 34px 20px 30px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: payinFadeUp 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.payin-gif-wrap {
+  width: 220px;
+  max-width: 100%;
+  margin: 0 auto 10px;
+  animation: payinFloatGif 3.4s ease-in-out infinite;
+}
+
+.payin-gif-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 18px;
+  object-fit: contain;
+}
+
+.payin-empty-title {
+  margin: 4px 0 6px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #111827;
+  letter-spacing: -0.02em;
+}
+
+.payin-empty-sub {
+  margin: 0 0 20px;
+  max-width: 280px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: #6b7280;
+}
+
+.payin-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 22px;
+  border-radius: 12px;
+  background-color: #eef2ff;
+  color: #4f40e8;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.payin-back-btn:hover {
+  background-color: #e0e7ff;
+  transform: translateY(-1px);
+}
+
+@keyframes payinFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes payinFloatGif {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
 }

@@ -352,7 +352,7 @@ const LandingPage = () => {
                 <span className="lp-code-title">create_order.js</span>
               </div>
               <pre className="lp-code-body"><code>{`const response = await fetch(
-  'https://api.zetto.store/api/orders',
+  'https://zapi.xbat.in/api/orders',
   {
     method: 'POST',
     headers: {

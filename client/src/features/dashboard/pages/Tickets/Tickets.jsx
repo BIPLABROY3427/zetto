@@ -276,12 +276,18 @@ const Tickets = () => {
             {/* Messages */}
             <div className="tk-messages">
               {activeTicket.messages.map(msg => {
-                const isMe = msg.senderId._id === (currentUser._id || currentUser.id);
+                const msgSenderId = String(msg.senderId?._id || msg.senderId || '');
+                const merchantOwnerId = String(activeTicket.merchantId?._id || activeTicket.merchantId || '');
+                const isMe = msgSenderId === String(currentUser?._id || currentUser?.id || '');
+                const isSupportSender =
+                  (msg.senderId?.role && msg.senderId.role !== 'user') ||
+                  (Boolean(merchantOwnerId) && Boolean(msgSenderId) && msgSenderId !== merchantOwnerId);
+                const senderLabel = isSupportSender ? 'Zetto' : (msg.senderId?.name || 'User');
                 return (
                   <div key={msg._id} className={`tk-bubble-wrap ${isMe ? 'me' : 'them'}`}>
                     <div className={`tk-bubble ${isMe ? 'tk-bubble-me' : 'tk-bubble-them'}`}>
                       <div className="tk-bubble-sender">
-                        {msg.senderId.name}{isAdmin && msg.senderId.role !== 'user' ? ' (Support)' : ''}
+                        {senderLabel}{isAdmin && isSupportSender ? ' (Support)' : ''}
                       </div>
                       <div className="tk-bubble-text">{msg.text}</div>
                     </div>

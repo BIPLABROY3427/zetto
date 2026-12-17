@@ -18,6 +18,7 @@ import {
   parseAppMultipartInMemory,
   uploadImageToPhpServer,
 } from '../utils/appUpload.mjs';
+import { getLivePayoutFeed, registerPayoutFeedClient } from '../services/appPayoutFeedService.mjs';
 
 const USDT_TRC20_CONTRACT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
 const TRONSCAN_TX_INFO_URL = 'https://apilist.tronscanapi.com/api/transaction-info';
@@ -556,25 +557,30 @@ async function syncZettoPayDepositStatus(deposit, appUser, timeoutMs = 12000) {
         if (transitioned) {
           changed = true;
           latestDeposit = transitioned;
+          const bonusInr = Number(latestDeposit.bonusInr || 0);
+          const creditInr = Number((Number(latestDeposit.amountInr || 0) + bonusInr).toFixed(2));
           const [updatedUser] = await Promise.all([
             AppUser.findByIdAndUpdate(
               latestDeposit.userId,
               {
                 $inc: {
-                  walletBalance: latestDeposit.amountInr,
-                  totalReceived: latestDeposit.amountInr,
+                  walletBalance: creditInr,
+                  totalReceived: creditInr,
                 },
               },
               { new: true }
             ),
             AppTransaction.findOneAndUpdate(
               { transactionId: latestDeposit.referenceId, userId: latestDeposit.userId },
-              { $set: { status: 'completed' } }
+              { $set: { status: 'completed', amount: creditInr } }
             ),
             AppNotification.create({
               userId: latestDeposit.userId,
               title: 'ZettoPay Deposit Credited',
-              body: `₹${latestDeposit.amountInr.toFixed(2)} added to your Zetto wallet (Ref #${latestDeposit.referenceId}).`,
+              body:
+                bonusInr > 0
+                  ? `₹${creditInr.toFixed(2)} (₹${Number(latestDeposit.amountInr || 0).toFixed(2)} + ₹${bonusInr.toFixed(2)} 8% commission) added to your Zetto wallet (Ref #${latestDeposit.referenceId}).`
+                  : `₹${creditInr.toFixed(2)} added to your Zetto wallet (Ref #${latestDeposit.referenceId}).`,
               type: 'payin',
               targetPath: `/dashboard/payin-receipt?ref=${latestDeposit.referenceId}`,
             }),
@@ -674,6 +680,9 @@ export const createDepositQr = async (req, res) => {
     }
 
     const qrDataUrl = await QRCode.toDataURL(paymentUrl, { width: 260, margin: 1 });
+    const baseAmountInr = Number(amount.toFixed(2));
+    const bonusInr = Number((baseAmountInr * 0.08).toFixed(2));
+    const totalCreditInr = Number((baseAmountInr + bonusInr).toFixed(2));
 
     const [deposit] = await Promise.all([
       AppDeposit.create({
@@ -682,17 +691,18 @@ export const createDepositQr = async (req, res) => {
         gatewayOrderId,
         paymentUrl,
         method: 'upi_qr',
-        amountInr: Number(amount.toFixed(2)),
+        amountInr: baseAmountInr,
+        bonusInr,
         status: 'pending',
-        note: 'ZettoPay Pay-In Gateway',
+        note: `ZettoPay Pay-In Gateway (+8% Commission Bonus: +₹${bonusInr.toFixed(2)})`,
       }),
       AppTransaction.create({
         userId: req.appUser._id,
         transactionId: gatewayOrderId,
         type: 'payin',
         title: 'ZettoPay QR Deposit',
-        amount: Number(amount.toFixed(2)),
-        fee: '₹0.00',
+        amount: totalCreditInr,
+        fee: `+8% Bonus (₹${bonusInr.toFixed(2)})`,
         status: 'pending',
         method: 'ZettoPay Gateway',
         referenceLabel: 'ZettoPay Order ID',
@@ -707,6 +717,9 @@ export const createDepositQr = async (req, res) => {
         referenceId: deposit.referenceId,
         gatewayOrderId,
         amountInr: deposit.amountInr,
+        bonusInr,
+        commissionRate: 8,
+        totalCreditInr,
         paymentUrl,
         upiUri: paymentUrl,
         qrDataUrl,
@@ -898,34 +911,35 @@ export const submitUsdtDeposit = async (req, res) => {
   try {
     const { fields, file } = await parseAppMultipartInMemory(req, 'receipt');
     const rawTxHash = (fields.txId || fields.txHash || '').trim();
+    const submittedUsdt = Number(fields.amountUsdt || 0);
 
-    if (!rawTxHash) {
+    if (!rawTxHash || rawTxHash.length < 6) {
       return res.status(400).json({
         status: false,
-        message: 'TRC20 Transaction ID (TxID / Hash) is required',
+        message: 'Valid Transaction ID (TxID / Hash) is required',
       });
     }
-    if (!TX_HASH_REGEX.test(rawTxHash)) {
-      return res.status(400).json({
-        status: false,
-        message: 'Invalid TRC20 Transaction ID format (expected 64-character hex hash)',
-      });
-    }
-    const txHash = rawTxHash.toLowerCase();
+    const txHash = TX_HASH_REGEX.test(rawTxHash) ? rawTxHash.toLowerCase() : rawTxHash;
     if (!file) {
       return res.status(400).json({
         status: false,
         message: 'Payment receipt screenshot is required',
       });
     }
+    if (Number.isFinite(submittedUsdt) && submittedUsdt > 0 && submittedUsdt < MIN_USDT_DEPOSIT) {
+      return res.status(400).json({
+        status: false,
+        message: `Minimum USDT deposit is ${MIN_USDT_DEPOSIT} USDT`,
+      });
+    }
 
     const existingDeposit = await AppDeposit.findOne({
-      txHash: { $in: [txHash, rawTxHash, rawTxHash.toUpperCase()] },
+      txHash: { $in: [txHash, rawTxHash, rawTxHash.toLowerCase(), rawTxHash.toUpperCase()] },
     });
     if (existingDeposit) {
       return res.status(409).json({
         status: false,
-        message: 'This TRC20 Transaction ID has already been submitted',
+        message: 'This Transaction ID has already been submitted',
       });
     }
 
@@ -933,100 +947,69 @@ export const submitUsdtDeposit = async (req, res) => {
     const rateInr = Number(config.usdtRateInr || DEFAULT_USDT_RATE);
     const trc20Address = (config.usdtTrc20Address || DEFAULT_TRC20_ADDRESS).trim();
 
-    let tronData;
-    try {
-      const tronRes = await axios.get(TRONSCAN_TX_INFO_URL, {
-        params: { hash: txHash },
-        timeout: 12000,
-      });
-      tronData = tronRes?.data;
-    } catch (tronErr) {
-      console.error('TronScan lookup error:', tronErr.message);
-      return res.status(502).json({
-        status: false,
-        message: 'Unable to verify TxID with TronScan right now. Please try again shortly.',
-      });
-    }
+    let creditedUsdt =
+      Number.isFinite(submittedUsdt) && submittedUsdt > 0
+        ? Number(submittedUsdt.toFixed(6))
+        : 0;
+    let verificationNote =
+      creditedUsdt > 0
+        ? `Submitted ${creditedUsdt} USDT @ ₹${rateInr.toFixed(2)}/USDT with receipt — awaiting admin approval`
+        : 'Submitted TxID & receipt screenshot — awaiting admin verification & INR credit';
+    let titleStatusSuffix = 'Submitted for Admin Approval';
 
-    if (!tronData || typeof tronData !== 'object' || !tronData.hash) {
-      return res.status(400).json({
-        status: false,
-        message: 'Invalid TRC20 Transaction ID: transaction not found on TRON',
-      });
-    }
-    if (tronData.revert === true || tronData.contractRet !== 'SUCCESS') {
-      return res.status(400).json({
-        status: false,
-        message: `Transaction failed or reverted on TRON (${tronData.contractRet || 'REVERTED'}).`,
-      });
-    }
-    if (tronData.confirmed !== true) {
-      return res.status(400).json({
-        status: false,
-        message: 'Transaction is not confirmed on TRON yet. Please wait and try again.',
-      });
-    }
+    // Best-effort on-chain verification when a 64-char TRC20 hash is provided
+    if (TX_HASH_REGEX.test(rawTxHash)) {
+      try {
+        const tronRes = await axios.get(TRONSCAN_TX_INFO_URL, {
+          params: { hash: txHash },
+          timeout: 6000,
+        });
+        const tronData = tronRes?.data;
+        const transfers = Array.isArray(tronData?.trc20TransferInfo)
+          ? tronData.trc20TransferInfo
+          : [];
+        const matchedTransfers = transfers.filter(
+          (item) =>
+            item?.contract_address === USDT_TRC20_CONTRACT &&
+            item?.to_address === trc20Address
+        );
+        const grossUsdtRaw = matchedTransfers.reduce((sum, item) => {
+          const decimals = Number(item?.decimals ?? 6);
+          const rawAmount = Number(item?.amount_str || 0);
+          if (
+            !Number.isFinite(decimals) ||
+            decimals < 0 ||
+            decimals > 18 ||
+            !Number.isFinite(rawAmount) ||
+            rawAmount <= 0
+          ) {
+            return sum;
+          }
+          return sum + rawAmount / Math.pow(10, decimals);
+        }, 0);
+        const grossUsdt = Number(grossUsdtRaw.toFixed(6));
 
-    const txTimestamp = Number(tronData.timestamp || 0);
-    if (!txTimestamp || Date.now() - txTimestamp > MAX_USDT_TX_AGE_MS) {
-      return res.status(400).json({
-        status: false,
-        message: 'Transaction is expired or too old. Please submit a recent transfer (within 24 hours).',
-      });
-    }
-
-    const transfers = Array.isArray(tronData.trc20TransferInfo) ? tronData.trc20TransferInfo : [];
-    if (transfers.length === 0) {
-      return res.status(400).json({
-        status: false,
-        message: 'No TRC20 USDT token transfer found in this transaction',
-      });
-    }
-
-    const usdtTransfers = transfers.filter((item) => item?.contract_address === USDT_TRC20_CONTRACT);
-    if (usdtTransfers.length === 0) {
-      return res.status(400).json({
-        status: false,
-        message: 'Transaction is not an official TRC20 USDT transfer',
-      });
-    }
-
-    const matchedTransfers = usdtTransfers.filter((item) => item?.to_address === trc20Address);
-    if (matchedTransfers.length === 0) {
-      return res.status(400).json({
-        status: false,
-        message: 'Transfer destination address does not match our TRC20 deposit address',
-      });
-    }
-
-    const grossUsdtRaw = matchedTransfers.reduce((sum, item) => {
-      const decimals = Number(item?.decimals ?? 6);
-      const rawAmount = Number(item?.amount_str || 0);
-      if (!Number.isFinite(decimals) || decimals < 0 || decimals > 18 || !Number.isFinite(rawAmount) || rawAmount <= 0) {
-        return sum;
+        if (
+          tronData?.hash &&
+          tronData?.revert !== true &&
+          tronData?.contractRet === 'SUCCESS' &&
+          tronData?.confirmed === true &&
+          Date.now() - Number(tronData?.timestamp || 0) <= MAX_USDT_TX_AGE_MS &&
+          grossUsdt >= MIN_USDT_DEPOSIT
+        ) {
+          creditedUsdt = grossUsdt;
+          verificationNote = `On-chain verified: ${creditedUsdt} USDT @ ₹${rateInr.toFixed(2)}/USDT (0 platform fee)`;
+          titleStatusSuffix = 'Verified On-Chain';
+        }
+      } catch (tronErr) {
+        console.warn('TronScan lookup skipped/timeout, queueing for manual admin approval:', tronErr.message);
       }
-      return sum + rawAmount / Math.pow(10, decimals);
-    }, 0);
-    const grossUsdt = Number(grossUsdtRaw.toFixed(6));
-
-    if (!Number.isFinite(grossUsdt) || grossUsdt <= 0) {
-      return res.status(400).json({
-        status: false,
-        message: 'Invalid USDT transfer amount detected on-chain',
-      });
-    }
-    if (grossUsdt < MIN_USDT_DEPOSIT) {
-      return res.status(400).json({
-        status: false,
-        message: `Minimum USDT deposit is ${MIN_USDT_DEPOSIT} USDT. Received ${grossUsdt} USDT on-chain.`,
-      });
     }
 
-    // Upload screenshot to the PHP image host only after all on-chain checks succeed
+    // Always upload receipt screenshot so Admin can inspect & approve
     remoteImageUrl = await uploadImageToPhpServer(file);
 
-    const creditedUsdt = grossUsdt;
-    const amountInr = Number((creditedUsdt * rateInr).toFixed(2));
+    const amountInr = creditedUsdt > 0 ? Number((creditedUsdt * rateInr).toFixed(2)) : 0;
     const referenceId = `USDT${Date.now().toString().slice(-6)}${crypto
       .randomBytes(2)
       .toString('hex')
@@ -1043,7 +1026,7 @@ export const submitUsdtDeposit = async (req, res) => {
         txHash,
         trc20Address,
         receiptUrl: remoteImageUrl,
-        note: `On-chain verified: ${creditedUsdt} USDT @ ₹${rateInr.toFixed(2)}/USDT (0 platform fee)`,
+        note: verificationNote,
         status: 'pending',
       }),
       AppTransaction.create({
@@ -1063,8 +1046,11 @@ export const submitUsdtDeposit = async (req, res) => {
       }),
       AppNotification.create({
         userId: req.appUser._id,
-        title: 'USDT Deposit Verified On-Chain',
-        body: `${creditedUsdt} USDT (₹${amountInr.toLocaleString('en-IN')}) submitted for admin approval (Ref #${referenceId}).`,
+        title: `USDT Deposit ${titleStatusSuffix}`,
+        body:
+          creditedUsdt > 0
+            ? `${creditedUsdt} USDT (₹${amountInr.toLocaleString('en-IN')}) submitted for admin approval (Ref #${referenceId}).`
+            : `USDT deposit request #${referenceId} (TxID ${txHash.slice(0, 14)}...) with screenshot submitted for admin approval.`,
         type: 'usdt',
         targetPath: `/dashboard/transactions/${referenceId}`,
       }),
@@ -1072,7 +1058,10 @@ export const submitUsdtDeposit = async (req, res) => {
 
     return res.status(201).json({
       status: true,
-      message: `On-chain verified ${creditedUsdt} USDT (₹${amountInr.toLocaleString('en-IN')} @ ₹${rateInr.toFixed(2)}/USDT, zero platform fee). Submitted for admin approval.`,
+      message:
+        creditedUsdt > 0
+          ? `${creditedUsdt} USDT (₹${amountInr.toLocaleString('en-IN')} @ ₹${rateInr.toFixed(2)}/USDT) submitted for admin approval.`
+          : `USDT deposit request & screenshot submitted for admin approval (Ref #${referenceId}).`,
       data: {
         referenceId,
         amountInr,
@@ -1110,12 +1099,12 @@ export const submitUsdtDeposit = async (req, res) => {
 export const getPayoutRequests = async (req, res) => {
   try {
     const userId = req.appUser._id;
-    const payouts = await AppPayout.find({ userId })
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .lean();
+    const [payouts, liveFeed] = await Promise.all([
+      AppPayout.find({ userId }).sort({ createdAt: -1 }).limit(50).lean(),
+      getLivePayoutFeed(),
+    ]);
 
-    const formatted = payouts.map((po) => ({
+    const realFormatted = payouts.map((po) => ({
       id: po.payoutId || String(po._id),
       date: po.createdAt,
       amount: Number(po.amount || 0),
@@ -1127,23 +1116,106 @@ export const getPayoutRequests = async (req, res) => {
       upiId: po.upiId || '',
       proofSubmitted: Boolean(po.utr || po.screenshotUrl),
       utr: po.utr || '',
+      isSimulated: false,
     }));
+
+    const fifteenMinCutoff = Date.now() - 15 * 60 * 1000;
+    const recentReal = realFormatted.filter(
+      (po) => new Date(po.date).getTime() >= fifteenMinCutoff
+    );
+    const olderReal = realFormatted.filter(
+      (po) => new Date(po.date).getTime() < fifteenMinCutoff
+    );
+
+    const availableBalance = Math.max(
+      0,
+      Number(
+        (Number(req.appUser.walletBalance || 0) - Number(req.appUser.frozenAmount || 0)).toFixed(2)
+      )
+    );
+    const minActivationBalance = 10000;
+    const payoutAccess = req.appUser.payoutAccess || 'auto';
+    const isPayoutAccountActive =
+      payoutAccess === 'activated'
+        ? true
+        : payoutAccess === 'deactivated'
+        ? false
+        : availableBalance >= minActivationBalance;
 
     return res.status(200).json({
       status: true,
-      availableBalance: Math.max(
-        0,
-        Number(
-          (Number(req.appUser.walletBalance || 0) - Number(req.appUser.frozenAmount || 0)).toFixed(
-            2
-          )
-        )
-      ),
-      data: formatted,
+      availableBalance,
+      minActivationBalance,
+      payoutAccess,
+      isPayoutAccountActive,
+      remainingForActivation:
+        payoutAccess === 'activated'
+          ? 0
+          : Math.max(0, Number((minActivationBalance - availableBalance).toFixed(2))),
+      realCount: realFormatted.length,
+      feedUpdatedAt: Date.now(),
+      data: [...recentReal, ...liveFeed, ...olderReal],
     });
   } catch (error) {
     console.error('App getPayoutRequests error:', error);
     return res.status(500).json({ status: false, message: 'Failed to load payouts' });
+  }
+};
+
+/**
+ * GET /api/app/payouts/stream
+ * Server-Sent Events stream synced across cluster workers via Redis Pub/Sub.
+ */
+export const streamPayoutFeed = async (req, res) => {
+  if (typeof req.setTimeout === 'function') req.setTimeout(0);
+  if (typeof res.setTimeout === 'function') res.setTimeout(0);
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
+
+  let closed = false;
+  const unregister = registerPayoutFeedClient(res);
+
+  const heartbeat = setInterval(() => {
+    if (closed || res.writableEnded || res.destroyed) return;
+    try {
+      res.write(': keep-alive\n\n');
+      if (typeof res.flush === 'function') res.flush();
+    } catch {
+      // cleanup handled by close listener
+    }
+  }, 25000);
+  if (typeof heartbeat.unref === 'function') heartbeat.unref();
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(heartbeat);
+    unregister();
+  };
+
+  res.on('close', cleanup);
+  res.on('error', cleanup);
+
+  try {
+    const initialFeed = await getLivePayoutFeed();
+    if (!closed && !res.writableEnded && !res.destroyed) {
+      res.write(
+        `retry: 3000\nevent: payout-feed\ndata: ${JSON.stringify({
+          items: initialFeed,
+          updatedAt: Date.now(),
+        })}\n\n`
+      );
+      if (typeof res.flush === 'function') res.flush();
+    }
+  } catch (error) {
+    console.error('App streamPayoutFeed error:', error);
   }
 };
 
@@ -1153,6 +1225,26 @@ export const getPayoutRequests = async (req, res) => {
 export const confirmPayoutPayment = async (req, res) => {
   let remoteImageUrl = '';
   try {
+    const availableBalance = Math.max(
+      0,
+      Number(
+        (Number(req.appUser.walletBalance || 0) - Number(req.appUser.frozenAmount || 0)).toFixed(2)
+      )
+    );
+    const payoutAccess = req.appUser.payoutAccess || 'auto';
+    if (payoutAccess === 'deactivated') {
+      return res.status(403).json({
+        status: false,
+        message: 'Your Payout User ID has been deactivated by Admin. Please contact support.',
+      });
+    }
+    if (payoutAccess !== 'activated' && availableBalance < 10000) {
+      return res.status(403).json({
+        status: false,
+        message: 'Minimum wallet balance of ₹10,000 is required to activate your User ID for payouts.',
+      });
+    }
+
     const { id } = req.params;
     const userId = req.appUser._id;
     const { fields, file } = await parseAppMultipartInMemory(req, 'screenshot');

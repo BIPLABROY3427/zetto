@@ -244,8 +244,8 @@ const AdminLogin = () => {
                   ? "Signing In..."
                   : "Creating Admin..."
                 : hasAdmin
-                ? "Sign In to Admin"
-                : "Create Admin & Enter Dashboard"}
+                  ? "Sign In to Admin"
+                  : "Create Admin & Enter Dashboard"}
             </button>
           </form>
 

@@ -21,7 +21,9 @@ const UsdtDeposit = () => {
   const [liveBalance, setLiveBalance] = useState(null);
   const [copied, setCopied] = useState(false);
   const [txId, setTxId] = useState("");
+  const [amountUsdtInput, setAmountUsdtInput] = useState("");
   const [receiptFile, setReceiptFile] = useState(null);
+  const [receiptPreview, setReceiptPreview] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -86,6 +88,9 @@ const UsdtDeposit = () => {
     try {
       const formData = new FormData();
       formData.append("txId", txId.trim());
+      if (amountUsdtInput.trim()) {
+        formData.append("amountUsdt", amountUsdtInput.trim());
+      }
       formData.append("receipt", receiptFile);
 
       const { data } = await apiClient.post("/usdt/verify", formData, {
@@ -95,7 +100,9 @@ const UsdtDeposit = () => {
         data?.message || "USDT deposit submitted for verification. Balance updates shortly."
       );
       setTxId("");
+      setAmountUsdtInput("");
       setReceiptFile(null);
+      setReceiptPreview("");
     } catch (err) {
       setError(getApiErrorMessage(err, "Failed to submit USDT deposit."));
     } finally {
@@ -194,6 +201,32 @@ const UsdtDeposit = () => {
               )}
 
               <div className="auth-field" style={{ marginBottom: 14 }}>
+                <label className="auth-label" htmlFor="usdt-amount-input">
+                  USDT Amount Sent (Min {minDepositUsdt} USDT)
+                </label>
+                <div className="auth-input-wrap">
+                  <span className="auth-input-icon" style={{ fontWeight: 700 }}>
+                    ₮
+                  </span>
+                  <input
+                    id="usdt-amount-input"
+                    type="number"
+                    min={minDepositUsdt}
+                    step="0.01"
+                    className="auth-input"
+                    placeholder={`e.g. ${minDepositUsdt} (₹${(minDepositUsdt * rateInr).toFixed(0)} INR)`}
+                    value={amountUsdtInput}
+                    onChange={(e) => setAmountUsdtInput(e.target.value)}
+                  />
+                </div>
+                {Number(amountUsdtInput) > 0 && (
+                  <div style={{ fontSize: "0.74rem", color: "#047857", marginTop: 4, fontWeight: 600 }}>
+                    Estimated Credit: ₹{formatInr(Number(amountUsdtInput) * rateInr)} (@ ₹{rateInr.toFixed(2)}/USDT)
+                  </div>
+                )}
+              </div>
+
+              <div className="auth-field" style={{ marginBottom: 14 }}>
                 <label className="auth-label" htmlFor="usdt-txid">
                   Transaction ID (TxID / Hash)
                 </label>
@@ -225,31 +258,54 @@ const UsdtDeposit = () => {
                   accept="image/png,image/jpeg,image/jpg,image/webp"
                   style={{ display: "none" }}
                   onChange={(e) => {
-                    setReceiptFile(e.target.files?.[0] || null);
+                    const selected = e.target.files?.[0] || null;
+                    setReceiptFile(selected);
+                    if (selected) {
+                      const reader = new FileReader();
+                      reader.onload = () => setReceiptPreview(String(reader.result || ""));
+                      reader.readAsDataURL(selected);
+                    } else {
+                      setReceiptPreview("");
+                    }
                     e.target.value = "";
                   }}
                 />
-                <span className="usdt-upload-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                    <rect
-                      x="3"
-                      y="5"
-                      width="18"
-                      height="14"
-                      rx="2.5"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                    />
-                    <circle cx="8.5" cy="10" r="1.5" fill="currentColor" />
-                    <path
-                      d="M5 17L10 12L13.5 15.5L16.5 12.5L19 16"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </span>
+                {receiptPreview ? (
+                  <img
+                    src={receiptPreview}
+                    alt="Receipt preview"
+                    style={{
+                      width: 48,
+                      height: 48,
+                      objectFit: "cover",
+                      borderRadius: 10,
+                      border: "1px solid #cbd5e1",
+                      flexShrink: 0,
+                    }}
+                  />
+                ) : (
+                  <span className="usdt-upload-icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                      <rect
+                        x="3"
+                        y="5"
+                        width="18"
+                        height="14"
+                        rx="2.5"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                      />
+                      <circle cx="8.5" cy="10" r="1.5" fill="currentColor" />
+                      <path
+                        d="M5 17L10 12L13.5 15.5L16.5 12.5L19 16"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </span>
+                )}
                 <div>
                   <div className="usdt-upload-title">
                     {receiptFile

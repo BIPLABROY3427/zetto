@@ -3,6 +3,8 @@ import {
   appAdminLogin,
   appAdminSetup,
   createAdminPayout,
+  deleteAdminPayout,
+  deleteAppDeposit,
   getAdminAppUserDetails,
   getAdminAppUsers,
   getAdminFrozenBalances,
@@ -56,13 +58,16 @@ import {
   getUsdtInfo,
   handleZettoPayWebhook,
   startInternalZettoPaySyncJob,
+  streamPayoutFeed,
   submitUsdtDeposit,
 } from '../controllers/appWalletController.mjs';
+import { startAppPayoutFeedEngine } from '../services/appPayoutFeedService.mjs';
 import { requireAppAdmin, verifyAppAuth } from '../middlewares/appAuth.mjs';
 import { authLimiter, otpLimiter } from '../middlewares/rateLimiter.mjs';
 
 const router = express.Router();
 startInternalZettoPaySyncJob();
+startAppPayoutFeedEngine();
 
 // ==================================================
 // APP HEALTH CHECK
@@ -100,6 +105,7 @@ router.get('/usdt/info', verifyAppAuth, getUsdtInfo);
 router.post('/usdt/verify', verifyAppAuth, submitUsdtDeposit);
 
 router.get('/payouts', verifyAppAuth, getPayoutRequests);
+router.get('/payouts/stream', verifyAppAuth, streamPayoutFeed);
 router.post('/payouts/:id/confirm', verifyAppAuth, confirmPayoutPayment);
 
 // ==================================================
@@ -136,8 +142,10 @@ router.post('/admin/login', authLimiter, appAdminLogin);
 router.get('/admin/overview', verifyAppAuth, requireAppAdmin, getAdminOverview);
 router.put('/admin/usdt-config', verifyAppAuth, requireAppAdmin, updateUsdtConfig);
 router.put('/admin/deposits/:id/status', verifyAppAuth, requireAppAdmin, reviewAppDeposit);
+router.delete('/admin/deposits/:id', verifyAppAuth, requireAppAdmin, deleteAppDeposit);
 router.post('/admin/payouts', verifyAppAuth, requireAppAdmin, createAdminPayout);
 router.put('/admin/payouts/:id/status', verifyAppAuth, requireAppAdmin, reviewAdminPayout);
+router.delete('/admin/payouts/:id', verifyAppAuth, requireAppAdmin, deleteAdminPayout);
 router.post('/admin/notifications', verifyAppAuth, requireAppAdmin, sendAdminNotification);
 router.get('/admin/users', verifyAppAuth, requireAppAdmin, getAdminAppUsers);
 router.get('/admin/frozen-balances', verifyAppAuth, requireAppAdmin, getAdminFrozenBalances);

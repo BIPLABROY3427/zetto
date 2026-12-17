@@ -21,7 +21,7 @@ export const verifyAppAuth = async (req, res, next) => {
     }
 
     const appUser = await AppUser.findById(decoded.id)
-      .select('name email phoneNumber role walletBalance frozenAmount holdReason isActive isBlocked blockReason')
+      .select('name email phoneNumber role walletBalance frozenAmount holdReason isActive payoutAccess isBlocked blockReason')
       .lean();
     if (!appUser) {
       return res.status(401).json({ status: false, message: 'App account no longer exists' });

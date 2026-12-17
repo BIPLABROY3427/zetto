@@ -24,6 +24,7 @@ SSH_SOCKET="/tmp/ssh-getway-master"
 # VPS paths (Update these according to your VPS setup)
 BACKEND_PATH="/www/wwwroot/api.zetto.store"
 FRONTEND_PATH="/www/wwwroot/zetto.store"
+APP_FRONTEND_PATH="/www/wwwroot/app.zetto.store"
 
 # Ports
 BACKEND_PORT="8459"
@@ -92,6 +93,23 @@ cd ..
 echo ""
 echo "✅ Frontend build successful."
 
+echo ""
+echo "📦 Installing Zetto App Frontend dependencies..."
+cd ./app
+npm install
+
+echo ""
+echo "🏗️ Building Zetto App Frontend (Vite)..."
+if ! npm run build; then
+    echo ""
+    echo "❌ Zetto App Frontend build FAILED."
+    echo "🛑 Deployment stopped."
+    exit 1
+fi
+cd ..
+echo ""
+echo "✅ Zetto App Frontend build successful."
+
 
 # ============================================================
 # 4. CHECK LOCAL DIRECTORIES
@@ -109,6 +127,11 @@ fi
 
 if [ ! -d "./client/dist" ]; then
     echo "❌ ./client/dist folder not found (Build failed?)."
+    exit 1
+fi
+
+if [ ! -d "./app/dist" ]; then
+    echo "❌ ./app/dist folder not found (Build failed?)."
     exit 1
 fi
 echo "✅ Local project structure OK."
@@ -137,7 +160,8 @@ echo "============================================================"
 echo "🚀 STEP 5: VPS Safety Check"
 echo "============================================================"
 
-ssh -S "$SSH_SOCKET" "$SERVER_USER@$SERVER_IP" << 'EOF'
+ssh -S "$SSH_SOCKET" "$SERVER_USER@$SERVER_IP" \
+    "APP_FRONTEND_PATH='$APP_FRONTEND_PATH' bash -s" << 'EOF'
 set -e
 
 echo "🔍 Checking backend directory..."
@@ -150,6 +174,12 @@ echo "🔍 Checking frontend directory..."
 if [ ! -d "/www/wwwroot/GetwayFrontend" ]; then
     echo "⚠️ Frontend directory does not exist. Creating it..."
     mkdir -p "/www/wwwroot/GetwayFrontend"
+fi
+
+echo "🔍 Checking Zetto App directory ($APP_FRONTEND_PATH)..."
+if [ ! -d "$APP_FRONTEND_PATH" ]; then
+    echo "⚠️ $APP_FRONTEND_PATH does not exist. Creating it..."
+    mkdir -p "$APP_FRONTEND_PATH"
 fi
 
 echo "🔍 Checking backend uploads directory..."
@@ -171,6 +201,10 @@ echo "🧹 Cleaning up old Frontend files..."
 # Delete all files in frontend directory to place new dist files
 find /www/wwwroot/GetwayFrontend -mindepth 1 -delete
 echo "✅ Frontend old files cleaned."
+
+echo "🧹 Cleaning up old Zetto App files ($APP_FRONTEND_PATH)..."
+find "$APP_FRONTEND_PATH" -mindepth 1 -delete
+echo "✅ Zetto App old files cleaned."
 
 echo "🧹 Cleaning up old Backend files (keeping .env and uploads)..."
 find /www/wwwroot/GetwayBackend -mindepth 1 -maxdepth 1 ! -name '.env' ! -name 'uploads' -exec rm -rf {} +
@@ -243,6 +277,20 @@ rsync -avz \
 echo ""
 echo "✅ Frontend sync complete."
 
+echo ""
+echo "============================================================"
+echo "🚀 STEP 8B: Syncing Zetto App Frontend ($APP_FRONTEND_PATH)"
+echo "============================================================"
+
+rsync -avz \
+    --delete \
+    -e "ssh -S $SSH_SOCKET" \
+    ./app/dist/ \
+    "$SERVER_USER@$SERVER_IP:$APP_FRONTEND_PATH/"
+
+echo ""
+echo "✅ Zetto App Frontend sync complete."
+
 
 # ============================================================
 # 10. SERVER DEPLOYMENT
@@ -254,7 +302,7 @@ echo "🚀 STEP 9: Server Setup"
 echo "============================================================"
 
 ssh -S "$SSH_SOCKET" "$SERVER_USER@$SERVER_IP" \
-    "BACKEND_PATH='$BACKEND_PATH' FRONTEND_PATH='$FRONTEND_PATH' BACKEND_PORT='$BACKEND_PORT' BACKEND_START_COMMAND='$BACKEND_START_COMMAND' bash -s" << 'EOF'
+    "BACKEND_PATH='$BACKEND_PATH' FRONTEND_PATH='$FRONTEND_PATH' APP_FRONTEND_PATH='$APP_FRONTEND_PATH' BACKEND_PORT='$BACKEND_PORT' BACKEND_START_COMMAND='$BACKEND_START_COMMAND' bash -s" << 'EOF'
 set -e
 
 echo "📦 Installing Backend production dependencies..."
@@ -296,6 +344,7 @@ echo ""
 echo "🔐 Fixing permissions..."
 chown -R www:www "$BACKEND_PATH" || true
 chown -R www:www "$FRONTEND_PATH" || true
+chown -R www:www "$APP_FRONTEND_PATH" || true
 echo "✅ Permissions fixed."
 
 echo ""
@@ -329,11 +378,15 @@ rm -f "$SSH_SOCKET"
 
 echo ""
 echo "============================================================"
-echo "🧹 Cleaning up local client/dist folder..."
+echo "🧹 Cleaning up local dist folders..."
 echo "============================================================"
 if [ -d "./client/dist" ]; then
     rm -rf "./client/dist"
     echo "✅ Local client/dist folder deleted."
+fi
+if [ -d "./app/dist" ]; then
+    rm -rf "./app/dist"
+    echo "✅ Local app/dist folder deleted."
 fi
 
 echo ""

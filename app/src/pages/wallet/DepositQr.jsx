@@ -6,27 +6,35 @@ import "./Wallet.css";
 import { formatInr } from "./walletData";
 import { WalletBackButton } from "./WalletUI";
 
-const PRESET_AMOUNTS = [2000, 3000, 5000, 10000];
-const MIN_DEPOSIT_INR = 2000;
+const PRESET_AMOUNTS = [
+  { value: 10000, label: "₹10k" },
+  { value: 15000, label: "₹15k" },
+  { value: 20000, label: "₹20k" },
+  { value: 25000, label: "₹25k" },
+];
+const MIN_DEPOSIT_INR = 10000;
+const DEPOSIT_COMMISSION_RATE = 0.08;
 
 const DepositQr = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [amount, setAmount] = useState("2000");
+  const [amount, setAmount] = useState("10000");
   const [processing, setProcessing] = useState(false);
   const [paymentOrder, setPaymentOrder] = useState(null);
   const [error, setError] = useState("");
 
   const balance = Number(user?.balance ?? 0);
-  const numericAmount = Number(amount) || 0;
+  const numericAmount = Math.max(0, Number(amount) || 0);
+  const bonusInr = Number((numericAmount * DEPOSIT_COMMISSION_RATE).toFixed(2));
+  const totalWalletCredit = Number((numericAmount + bonusInr).toFixed(2));
 
   const handleSubmitDeposit = async (e) => {
     e.preventDefault();
     if (processing) return;
 
     if (!Number.isFinite(numericAmount) || numericAmount < MIN_DEPOSIT_INR) {
-      setError("Minimum deposit amount is ₹2,000 via ZettoPay.");
+      setError("Minimum deposit amount is ₹10,000 via ZettoPay.");
       return;
     }
 
@@ -58,7 +66,7 @@ const DepositQr = () => {
 
   return (
     <div className="wallet-page">
-      <main className="wallet-shell no-bottom-nav">
+      <main className="wallet-shell with-sticky-cta">
         <header className="wallet-page-header">
           <div className="wallet-page-header-left">
             <WalletBackButton fallbackTo="/dashboard" />
@@ -68,18 +76,30 @@ const DepositQr = () => {
         </header>
 
         <form className="wallet-stack-gap" onSubmit={handleSubmitDeposit}>
+          <div className="deposit-bonus-banner">
+            <div className="deposit-bonus-badge">+8% COMMISSION BONUS</div>
+            <div className="deposit-bonus-title">
+              Earn Instant 8% Extra on Every Deposit
+            </div>
+            <div className="deposit-bonus-sub">
+              Deposit via ZettoPay UPI &amp; receive <strong>8% extra bonus</strong>{" "}
+              credited directly to your wallet automatically.
+            </div>
+          </div>
+
           {error && <div className="auth-alert error">{error}</div>}
 
           {paymentOrder && (
             <div className="auth-alert success">
-              Opening ZettoPay Payment Link for Order #{paymentOrder.referenceId}...
+              Opening ZettoPay Payment Link for Order #{paymentOrder.referenceId}
+              ...
             </div>
           )}
 
           <section className="wallet-card wallet-card-padded">
             <div className="deposit-amount-top">
               <span className="deposit-amount-label">Deposit Amount (INR)</span>
-              <span className="deposit-fee-tag">ZettoPay · Instant</span>
+              <span className="deposit-fee-tag">+8% Bonus Included</span>
             </div>
 
             <div className="deposit-input-row">
@@ -98,16 +118,35 @@ const DepositQr = () => {
             <div className="deposit-chips-row">
               {PRESET_AMOUNTS.map((preset) => (
                 <button
-                  key={preset}
+                  key={preset.value}
                   type="button"
                   disabled={processing}
-                  className={`deposit-chip ${numericAmount === preset ? "active" : ""
-                    }`}
-                  onClick={() => setAmount(String(preset))}
+                  className={`deposit-chip ${
+                    numericAmount === preset.value ? "active" : ""
+                  }`}
+                  onClick={() => setAmount(String(preset.value))}
                 >
-                  ₹{preset.toLocaleString("en-IN")}
+                  <span>{preset.label}</span>
+                  <span className="deposit-chip-bonus">
+                    +₹{Math.round(preset.value * DEPOSIT_COMMISSION_RATE).toLocaleString("en-IN")}
+                  </span>
                 </button>
               ))}
+            </div>
+          </section>
+
+          <section className="deposit-breakdown-card" aria-label="Deposit Commission Summary">
+            <div className="deposit-breakdown-row">
+              <span>Deposit Pay Amount</span>
+              <strong>₹{formatInr(numericAmount)}</strong>
+            </div>
+            <div className="deposit-breakdown-row bonus">
+              <span>Extra Commission (8%)</span>
+              <strong>+₹{formatInr(bonusInr)}</strong>
+            </div>
+            <div className="deposit-breakdown-row total">
+              <span>Total Credited to Wallet</span>
+              <span>₹{formatInr(totalWalletCredit)}</span>
             </div>
           </section>
 
@@ -134,7 +173,8 @@ const DepositQr = () => {
               <div>
                 <div className="deposit-info-title">Instant Payment Link</div>
                 <div className="deposit-info-desc">
-                  Enter an amount (min ₹{MIN_DEPOSIT_INR}) and submit to open the secure ZettoPay checkout link automatically.
+                  Enter an amount (min ₹{MIN_DEPOSIT_INR.toLocaleString("en-IN")})
+                  and tap Pay to open the secure ZettoPay checkout link.
                 </div>
               </div>
             </div>
@@ -153,26 +193,52 @@ const DepositQr = () => {
               <div>
                 <div className="deposit-info-title">Pay via Any UPI App</div>
                 <div className="deposit-info-desc">
-                  Complete payment with GPay, PhonePe, Paytm, or BHIM. Your wallet credits automatically after confirmation.
+                  Complete payment with GPay, PhonePe, Paytm, or BHIM.
+                </div>
+              </div>
+            </div>
+
+            <div className="deposit-info-item">
+              <span className="deposit-info-icon bonus">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  />
+                  <path
+                    d="M9 12L11 14L15 10"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              <div>
+                <div className="deposit-info-title">
+                  Instant +8% Commission Credit
+                </div>
+                <div className="deposit-info-desc">
+                  Upon confirmation, your deposit amount plus 8% commission bonus
+                  credits automatically to your wallet.
                 </div>
               </div>
             </div>
           </section>
-
-          <button
-            type="submit"
-            className="wallet-btn-primary"
-            disabled={processing}
-          >
-            <span>{processing ? "Processing..." : "Pay Now"}</span>
-          </button>
 
           {paymentOrder?.paymentUrl && (
             <>
               <a
                 href={paymentOrder.paymentUrl}
                 className="wallet-btn-soft"
-                style={{ textDecoration: "none", display: "flex", justifyContent: "center" }}
+                style={{
+                  textDecoration: "none",
+                  display: "flex",
+                  justifyContent: "center",
+                }}
               >
                 Open Payment Link Again
               </a>
@@ -192,6 +258,22 @@ const DepositQr = () => {
               </button>
             </>
           )}
+
+          <div className="deposit-sticky-bar">
+            <button
+              type="submit"
+              className="wallet-btn-primary"
+              disabled={processing}
+            >
+              <span>
+                {processing
+                  ? "Processing..."
+                  : numericAmount >= MIN_DEPOSIT_INR
+                    ? `Pay ₹${formatInr(numericAmount)} · Get ₹${formatInr(totalWalletCredit)}`
+                    : "Pay Now"}
+              </span>
+            </button>
+          </div>
         </form>
       </main>
     </div>

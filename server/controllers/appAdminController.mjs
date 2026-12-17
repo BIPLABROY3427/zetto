@@ -1,4 +1,9 @@
+import crypto from 'crypto';
+import fs from 'fs';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { getAppConfigLean, getOrCreateAppConfig } from '../models/AppConfig.mjs';
 import AppDeposit from '../models/AppDeposit.mjs';
 import AppNotification from '../models/AppNotification.mjs';
@@ -7,6 +12,9 @@ import AppPayoutProof from '../models/AppPayoutProof.mjs';
 import AppProfile from '../models/AppProfile.mjs';
 import AppTransaction from '../models/AppTransaction.mjs';
 import AppUser from '../models/AppUser.mjs';
+import { deleteImageFromPhpServer } from '../utils/appUpload.mjs';
+
+const __adminDir = path.dirname(fileURLToPath(import.meta.url));
 
 const generateAdminTokens = (userId) => {
   if (!process.env.JWT_SECRET || !process.env.JWT_REFRESH_SECRET) {
@@ -168,7 +176,7 @@ export const appAdminLogin = async (req, res) => {
 };
 
 const USER_ADMIN_FIELDS =
-  'name email phoneNumber role walletBalance frozenAmount holdReason heldAt frozenHolds totalReceived totalPayouts isActive isBlocked blockReason createdAt';
+  'name email phoneNumber role walletBalance frozenAmount holdReason heldAt frozenHolds totalReceived totalPayouts isActive payoutAccess isBlocked blockReason createdAt';
 
 const normalizeUserFrozenHolds = (userDoc) => {
   const existingHolds = Array.isArray(userDoc?.frozenHolds) ? [...userDoc.frozenHolds] : [];
@@ -319,7 +327,8 @@ export const getAdminOverview = async (req, res) => {
       depositStatsAgg,
       pendingProofCount,
       payoutStatsAgg,
-      rawDeposits,
+      rawPriorityDeposits,
+      rawQrDeposits,
       rawProofs,
       rawPayouts,
       rawPayins,
@@ -349,12 +358,18 @@ export const getAdminOverview = async (req, res) => {
           },
         },
       ]),
-      AppDeposit.find({}).sort({ createdAt: -1 }).limit(30).lean(),
-      AppPayoutProof.find({}).sort({ createdAt: -1 }).limit(20).lean(),
-      AppPayout.find({}).sort({ createdAt: -1 }).limit(30).lean(),
+      AppDeposit.find({
+        $or: [{ method: 'usdt_trc20' }, { status: 'pending' }],
+      })
+        .sort({ createdAt: -1 })
+        .limit(200)
+        .lean(),
+      AppDeposit.find({ method: 'upi_qr' }).sort({ createdAt: -1 }).limit(200).lean(),
+      AppPayoutProof.find({}).sort({ createdAt: -1 }).limit(30).lean(),
+      AppPayout.find({}).sort({ createdAt: -1 }).limit(60).lean(),
       AppTransaction.find({ type: { $in: ['payin', 'usdt'] } })
         .sort({ createdAt: -1 })
-        .limit(30)
+        .limit(120)
         .lean(),
       AppNotification.find({}).sort({ createdAt: -1 }).limit(30).lean(),
       AppUser.find({})
@@ -387,6 +402,14 @@ export const getAdminOverview = async (req, res) => {
         completedPayoutInr = pStat.totalInr || 0;
       }
     }
+
+    const mergedDepositMap = new Map();
+    for (const d of [...rawPriorityDeposits, ...rawQrDeposits]) {
+      mergedDepositMap.set(String(d._id), d);
+    }
+    const rawDeposits = Array.from(mergedDepositMap.values()).sort(
+      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+    );
 
     const [
       [recentDeposits, recentProofs, recentPayouts, recentPayins, recentNotifications],
@@ -521,6 +544,8 @@ export const reviewAppDeposit = async (req, res) => {
     const { id } = req.params;
     const actionStatus = String(req.body.status || '').toLowerCase();
     const creditInrOverride = req.body.amountInr !== undefined ? Number(req.body.amountInr) : null;
+    const creditUsdtOverride =
+      req.body.amountUsdt !== undefined ? Number(req.body.amountUsdt) : null;
 
     if (actionStatus !== 'completed' && actionStatus !== 'failed') {
       return res.status(400).json({
@@ -540,14 +565,26 @@ export const reviewAppDeposit = async (req, res) => {
       });
     }
 
+    const finalUsdt =
+      creditUsdtOverride !== null && Number.isFinite(creditUsdtOverride) && creditUsdtOverride > 0
+        ? creditUsdtOverride
+        : existing.amountUsdt;
+
     const finalInr =
       creditInrOverride !== null && Number.isFinite(creditInrOverride) && creditInrOverride > 0
         ? creditInrOverride
         : existing.amountInr;
 
+    if (actionStatus === 'completed' && (!Number.isFinite(finalInr) || finalInr <= 0)) {
+      return res.status(400).json({
+        status: false,
+        message: 'Please enter a valid INR credit amount (> 0) before approving.',
+      });
+    }
+
     const updated = await AppDeposit.findOneAndUpdate(
       { _id: id, status: { $in: ['pending', 'processing'] } },
-      { $set: { status: actionStatus, amountInr: finalInr } },
+      { $set: { status: actionStatus, amountInr: finalInr, amountUsdt: finalUsdt } },
       { new: true }
     );
 
@@ -558,14 +595,20 @@ export const reviewAppDeposit = async (req, res) => {
       });
     }
 
+    const bonusCredit =
+      existing.method === 'upi_qr' && creditInrOverride === null
+        ? Number(existing.bonusInr || 0)
+        : 0;
+    const totalWalletCredit = Number((Number(finalInr || 0) + bonusCredit).toFixed(2));
+
     await AppTransaction.findOneAndUpdate(
       { transactionId: updated.referenceId, userId: updated.userId },
-      { $set: { status: actionStatus, amount: finalInr } }
+      { $set: { status: actionStatus, amount: totalWalletCredit, amountUsdt: finalUsdt } }
     );
 
-    if (actionStatus === 'completed' && finalInr > 0) {
+    if (actionStatus === 'completed' && totalWalletCredit > 0) {
       await AppUser.findByIdAndUpdate(updated.userId, {
-        $inc: { walletBalance: finalInr, totalReceived: finalInr },
+        $inc: { walletBalance: totalWalletCredit, totalReceived: totalWalletCredit },
       });
     }
 
@@ -577,7 +620,9 @@ export const reviewAppDeposit = async (req, res) => {
           : `${updated.method === 'usdt_trc20' ? 'USDT TRC20' : 'QR Deposit'} Rejected`,
       body:
         actionStatus === 'completed'
-          ? `₹${finalInr.toFixed(2)} has been credited to your Zetto wallet (Ref #${updated.referenceId}).`
+          ? bonusCredit > 0
+            ? `₹${totalWalletCredit.toFixed(2)} (incl. +₹${bonusCredit.toFixed(2)} 8% bonus) has been credited to your Zetto wallet (Ref #${updated.referenceId}).`
+            : `₹${totalWalletCredit.toFixed(2)} has been credited to your Zetto wallet (Ref #${updated.referenceId}).`
           : `Deposit request #${updated.referenceId} could not be verified.`,
       type: updated.method === 'usdt_trc20' ? 'usdt' : 'payin',
       targetPath: `/dashboard/transactions/${updated.referenceId}`,
@@ -591,6 +636,56 @@ export const reviewAppDeposit = async (req, res) => {
   } catch (error) {
     console.error('Review app deposit error:', error);
     return res.status(500).json({ status: false, message: 'Failed to update deposit status' });
+  }
+};
+
+const cleanupUploadedReceiptFile = (fileUrl) => {
+  if (!fileUrl || typeof fileUrl !== 'string') return;
+  if (fileUrl.startsWith('http')) {
+    deleteImageFromPhpServer(fileUrl).catch(() => {});
+  } else if (fileUrl.startsWith('/uploads/')) {
+    const localFile = path.resolve(__adminDir, '..', fileUrl.replace(/^\/+/, ''));
+    fs.unlink(localFile, () => {});
+  }
+};
+
+/**
+ * DELETE /api/app/admin/deposits/:id
+ * Deletes a deposit record (and its linked AppTransaction + uploaded screenshot).
+ */
+export const deleteAppDeposit = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ status: false, message: 'Invalid deposit ID' });
+    }
+
+    const existing = await AppDeposit.findByIdAndDelete(id).lean();
+    if (!existing) {
+      return res.status(404).json({ status: false, message: 'Deposit request not found' });
+    }
+
+    await Promise.all([
+      AppTransaction.deleteMany({
+        transactionId: existing.referenceId,
+        userId: existing.userId,
+      }),
+      AppNotification.deleteMany({
+        userId: existing.userId,
+        targetPath: `/dashboard/transactions/${existing.referenceId}`,
+      }),
+    ]);
+
+    cleanupUploadedReceiptFile(existing.receiptUrl);
+
+    return res.status(200).json({
+      status: true,
+      message: `Deposit #${existing.referenceId} deleted.`,
+      deletedId: id,
+    });
+  } catch (error) {
+    console.error('Delete app deposit error:', error);
+    return res.status(500).json({ status: false, message: 'Failed to delete deposit' });
   }
 };
 
@@ -782,6 +877,18 @@ export const toggleAppUserStatus = async (req, res) => {
       existing.refreshTokens = [];
       await existing.save();
       message = `${existing.name} account deactivated`;
+    } else if (action === 'activate_payout') {
+      existing.payoutAccess = 'activated';
+      await existing.save();
+      message = `${existing.name} Payout User ID activated (unlocked for payouts)`;
+    } else if (action === 'deactivate_payout') {
+      existing.payoutAccess = 'deactivated';
+      await existing.save();
+      message = `${existing.name} Payout User ID deactivated (payouts locked)`;
+    } else if (action === 'auto_payout') {
+      existing.payoutAccess = 'auto';
+      await existing.save();
+      message = `${existing.name} Payout ID reset to automatic ₹10,000 balance rule`;
     } else if (action === 'hold') {
       const fixedAmount = Number(amount.toFixed(2));
       if (!Number.isFinite(fixedAmount) || fixedAmount <= 0) {
@@ -997,27 +1104,129 @@ export const toggleAppUserStatus = async (req, res) => {
         : remaining === 0
         ? `Unfrozen ₹${releasedAmt.toFixed(2)} (₹0 frozen remaining)`
         : `Unfrozen ₹${releasedAmt.toFixed(2)} (₹${remaining.toFixed(2)} still held)`;
+    } else if (action === 'set_balance') {
+      const rawMode = String(req.body.mode || 'set').toLowerCase();
+      const mode = ['set', 'add', 'deduct'].includes(rawMode) ? rawMode : 'set';
+      const parsedAmount = Number(req.body.amount);
+
+      if (!Number.isFinite(parsedAmount) || (mode === 'set' ? parsedAmount < 0 : parsedAmount <= 0)) {
+        return res.status(400).json({
+          status: false,
+          message:
+            mode === 'set'
+              ? 'Enter a valid wallet balance of ₹0 or more'
+              : 'Enter an adjustment amount greater than ₹0',
+        });
+      }
+
+      const fixedAmount = Number(parsedAmount.toFixed(2));
+      const currentWallet = Number(existing.walletBalance || 0);
+      const currentFrozen = Number(existing.frozenAmount || 0);
+
+      let nextWallet = fixedAmount;
+      if (mode === 'add') {
+        nextWallet = Number((currentWallet + fixedAmount).toFixed(2));
+      } else if (mode === 'deduct') {
+        nextWallet = Number((currentWallet - fixedAmount).toFixed(2));
+      }
+
+      if (nextWallet < 0) {
+        return res.status(400).json({
+          status: false,
+          message: `Cannot deduct ₹${fixedAmount.toFixed(2)}. Wallet balance is ₹${currentWallet.toFixed(2)}.`,
+        });
+      }
+
+      if (nextWallet < currentFrozen) {
+        return res.status(400).json({
+          status: false,
+          message: `Wallet balance (₹${nextWallet.toFixed(2)}) cannot be less than frozen balance (₹${currentFrozen.toFixed(2)}). Unfreeze funds first.`,
+        });
+      }
+
+      const delta = Number((nextWallet - currentWallet).toFixed(2));
+      const updatedUser = await AppUser.findOneAndUpdate(
+        {
+          _id: id,
+          $expr: {
+            $lte: [{ $ifNull: ['$frozenAmount', 0] }, nextWallet],
+          },
+        },
+        { $set: { walletBalance: nextWallet } },
+        { new: true }
+      );
+
+      if (!updatedUser) {
+        return res.status(409).json({
+          status: false,
+          message: 'Frozen balance changed concurrently; please refresh and retry',
+        });
+      }
+
+      if (delta !== 0) {
+        const adjId = `ADM${Date.now().toString().slice(-6)}${crypto
+          .randomBytes(2)
+          .toString('hex')
+          .toUpperCase()}`;
+        const noteText =
+          reason ||
+          `Balance adjusted from ₹${currentWallet.toFixed(2)} to ₹${nextWallet.toFixed(2)}`;
+
+        await Promise.all([
+          AppTransaction.create({
+            userId: existing._id,
+            transactionId: adjId,
+            type: delta > 0 ? 'payin' : 'payout',
+            title: delta > 0 ? 'Admin Wallet Credit' : 'Admin Wallet Debit',
+            amount: Math.abs(delta),
+            fee: '₹0.00',
+            status: 'completed',
+            method: 'Admin Balance Edit',
+            referenceLabel: 'Admin Note',
+            referenceValue: noteText,
+          }),
+          AppNotification.create({
+            userId: existing._id,
+            title: `Wallet Balance Updated: ₹${nextWallet.toFixed(2)}`,
+            body: `${delta > 0 ? '+' : '-'}₹${Math.abs(delta).toFixed(2)} adjusted by Admin (${noteText}).`,
+            type: 'system',
+            targetPath: '/dashboard/notifications',
+          }),
+        ]);
+      }
+
+      message = `Wallet balance updated to ₹${nextWallet.toFixed(2)} (was ₹${currentWallet.toFixed(2)})`;
     } else {
       return res.status(400).json({ status: false, message: 'Invalid user action' });
     }
 
-    if (action === 'block' || action === 'unblock' || action === 'activate' || action === 'deactivate') {
+    if (
+      action === 'block' ||
+      action === 'unblock' ||
+      action === 'activate' ||
+      action === 'deactivate' ||
+      action === 'activate_payout' ||
+      action === 'deactivate_payout' ||
+      action === 'auto_payout'
+    ) {
+      const titleMap = {
+        block: 'Account Blocked',
+        unblock: 'Account Unblocked',
+        activate: 'Account Activated',
+        deactivate: 'Account Deactivated',
+        activate_payout: 'Payout User ID Activated',
+        deactivate_payout: 'Payout User ID Deactivated',
+        auto_payout: 'Payout ID Rule Updated',
+      };
       await AppNotification.create({
         userId: existing._id,
-        title:
-          action === 'block'
-            ? 'Account Blocked'
-            : action === 'unblock'
-            ? 'Account Unblocked'
-            : action === 'activate'
-            ? 'Account Activated'
-            : 'Account Deactivated',
+        title: titleMap[action] || 'Account Updated',
         body:
           action === 'block'
             ? `Your account was blocked. Reason: ${existing.blockReason}`
             : `Account status updated: ${message}.`,
-        type: 'system',
-        targetPath: '/dashboard/notifications',
+        type: action.includes('payout') ? 'payout' : 'system',
+        targetPath: action.includes('payout') ? '/dashboard/payout' : '/dashboard/notifications',
       });
     }
 
@@ -1188,6 +1397,46 @@ export const reviewAdminPayout = async (req, res) => {
   } catch (error) {
     console.error('Review admin payout error:', error);
     return res.status(500).json({ status: false, message: 'Failed to update payout status' });
+  }
+};
+
+/**
+ * DELETE /api/app/admin/payouts/:id
+ * Deletes a payout record along with linked proofs, transaction entry, and uploaded screenshot.
+ */
+export const deleteAdminPayout = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ status: false, message: 'Invalid payout ID' });
+    }
+
+    const existing = await AppPayout.findByIdAndDelete(id).lean();
+    if (!existing) {
+      return res.status(404).json({ status: false, message: 'Payout request not found' });
+    }
+
+    await Promise.all([
+      AppPayoutProof.deleteMany({
+        payoutId: existing.payoutId,
+        userId: existing.userId,
+      }),
+      AppTransaction.deleteMany({
+        transactionId: existing.payoutId,
+        userId: existing.userId,
+      }),
+    ]);
+
+    cleanupUploadedReceiptFile(existing.screenshotUrl);
+
+    return res.status(200).json({
+      status: true,
+      message: `Payout #${existing.payoutId} deleted.`,
+      deletedId: id,
+    });
+  } catch (error) {
+    console.error('Delete admin payout error:', error);
+    return res.status(500).json({ status: false, message: 'Failed to delete payout' });
   }
 };
 

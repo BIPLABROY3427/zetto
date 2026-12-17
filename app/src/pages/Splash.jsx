@@ -37,21 +37,12 @@ const Splash = () => {
       <div className="splash-top-spacer" aria-hidden="true" />
 
       <section className="splash-center" aria-label="Zetto Brand">
-        <div className="splash-logo-box" aria-hidden="true">
-          <svg
-            className="splash-logo-svg"
-            viewBox="0 0 40 40"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M12.5 14C17.5 13 22.8 12.6 27.5 13L12.2 26.8C17.2 27.2 22.8 26.6 27.8 25.8"
-              stroke="#FFFFFF"
-              strokeWidth="3.3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+        <div className="splash-logo-box">
+          <img
+            src="/fanicon.png"
+            alt="Zetto Logo"
+            className="splash-logo-img"
+          />
         </div>
 
         <h1 className="splash-title">Zetto</h1>
