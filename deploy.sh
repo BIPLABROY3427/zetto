@@ -22,7 +22,7 @@ SERVER_USER="root"
 SSH_SOCKET="/tmp/ssh-getway-master"
 
 # VPS paths (Update these according to your VPS setup)
-BACKEND_PATH="/www/wwwroot/api.zetto.store"
+BACKEND_PATH="/www/wwwroot/api.zetto.in"
 FRONTEND_PATH="/www/wwwroot/zetto.store"
 APP_FRONTEND_PATH="/www/wwwroot/app.zetto.store"
 
@@ -161,19 +161,19 @@ echo "🚀 STEP 5: VPS Safety Check"
 echo "============================================================"
 
 ssh -S "$SSH_SOCKET" "$SERVER_USER@$SERVER_IP" \
-    "APP_FRONTEND_PATH='$APP_FRONTEND_PATH' bash -s" << 'EOF'
+    "BACKEND_PATH='$BACKEND_PATH' FRONTEND_PATH='$FRONTEND_PATH' APP_FRONTEND_PATH='$APP_FRONTEND_PATH' bash -s" << 'EOF'
 set -e
 
-echo "🔍 Checking backend directory..."
-if [ ! -d "/www/wwwroot/GetwayBackend" ]; then
+echo "🔍 Checking backend directory ($BACKEND_PATH)..."
+if [ ! -d "$BACKEND_PATH" ]; then
     echo "⚠️ Backend directory does not exist. Creating it..."
-    mkdir -p "/www/wwwroot/GetwayBackend"
+    mkdir -p "$BACKEND_PATH"
 fi
 
-echo "🔍 Checking frontend directory..."
-if [ ! -d "/www/wwwroot/GetwayFrontend" ]; then
+echo "🔍 Checking frontend directory ($FRONTEND_PATH)..."
+if [ ! -d "$FRONTEND_PATH" ]; then
     echo "⚠️ Frontend directory does not exist. Creating it..."
-    mkdir -p "/www/wwwroot/GetwayFrontend"
+    mkdir -p "$FRONTEND_PATH"
 fi
 
 echo "🔍 Checking Zetto App directory ($APP_FRONTEND_PATH)..."
@@ -183,32 +183,29 @@ if [ ! -d "$APP_FRONTEND_PATH" ]; then
 fi
 
 echo "🔍 Checking backend uploads directory..."
-if [ ! -d "/www/wwwroot/GetwayBackend/uploads" ]; then
+if [ ! -d "$BACKEND_PATH/uploads" ]; then
     echo "⚠️ uploads folder does not exist. Creating it..."
-    mkdir -p "/www/wwwroot/GetwayBackend/uploads"
+    mkdir -p "$BACKEND_PATH/uploads"
 fi
-echo "✅ uploads folder exists."
+echo "✅ uploads folder exists ($BACKEND_PATH/uploads)."
 
 echo "🔍 Checking environment files..."
-if [ -f "/www/wwwroot/GetwayBackend/.env" ]; then
+if [ -f "$BACKEND_PATH/.env" ]; then
     echo "✅ Backend .env exists."
 else
     echo "⚠️ Backend .env not found."
 fi
 
 echo ""
-echo "🧹 Cleaning up old Frontend files..."
-# Delete all files in frontend directory to place new dist files
-find /www/wwwroot/GetwayFrontend -mindepth 1 -delete
+echo "🧹 Cleaning up old Frontend files ($FRONTEND_PATH)..."
+find "$FRONTEND_PATH" -mindepth 1 -maxdepth 1 ! -name '.well-known' ! -name '.htaccess' -exec rm -rf {} +
 echo "✅ Frontend old files cleaned."
 
 echo "🧹 Cleaning up old Zetto App files ($APP_FRONTEND_PATH)..."
-find "$APP_FRONTEND_PATH" -mindepth 1 -delete
+find "$APP_FRONTEND_PATH" -mindepth 1 -maxdepth 1 ! -name '.well-known' ! -name '.htaccess' -exec rm -rf {} +
 echo "✅ Zetto App old files cleaned."
 
-echo "🧹 Cleaning up old Backend files (keeping .env and uploads)..."
-find /www/wwwroot/GetwayBackend -mindepth 1 -maxdepth 1 ! -name '.env' ! -name 'uploads' -exec rm -rf {} +
-echo "✅ Backend old files cleaned."
+echo "ℹ️ Keeping Backend .env, uploads/, node_modules/, .well-known/, and backups untouched during Step 6 rsync."
 EOF
 echo "✅ VPS safety check and cleanup complete."
 
@@ -232,6 +229,11 @@ rsync -avz \
     --exclude='.env' \
     --exclude='.env.*' \
     --exclude='uploads/' \
+    --exclude='.well-known/' \
+    --exclude='.htaccess' \
+    --exclude='*.zip' \
+    --exclude='backend.log' \
+    --exclude='backend.pid' \
     -e "ssh -S $SSH_SOCKET" \
     ./server/ \
     "$SERVER_USER@$SERVER_IP:$BACKEND_PATH/"
@@ -270,6 +272,8 @@ echo "🚀 STEP 8: Syncing Frontend (Vite Dist)"
 echo "============================================================"
 
 rsync -avz \
+    --exclude='.well-known/' \
+    --exclude='.htaccess' \
     -e "ssh -S $SSH_SOCKET" \
     ./client/dist/ \
     "$SERVER_USER@$SERVER_IP:$FRONTEND_PATH/"
@@ -284,6 +288,8 @@ echo "============================================================"
 
 rsync -avz \
     --delete \
+    --exclude='.well-known/' \
+    --exclude='.htaccess' \
     -e "ssh -S $SSH_SOCKET" \
     ./app/dist/ \
     "$SERVER_USER@$SERVER_IP:$APP_FRONTEND_PATH/"
@@ -304,6 +310,10 @@ echo "============================================================"
 ssh -S "$SSH_SOCKET" "$SERVER_USER@$SERVER_IP" \
     "BACKEND_PATH='$BACKEND_PATH' FRONTEND_PATH='$FRONTEND_PATH' APP_FRONTEND_PATH='$APP_FRONTEND_PATH' BACKEND_PORT='$BACKEND_PORT' BACKEND_START_COMMAND='$BACKEND_START_COMMAND' bash -s" << 'EOF'
 set -e
+
+if [ -d "/www/server/nodejs/v24.14.0/bin" ]; then
+    export PATH="/www/server/nodejs/v24.14.0/bin:$PATH"
+fi
 
 echo "📦 Installing Backend production dependencies..."
 cd "$BACKEND_PATH"
