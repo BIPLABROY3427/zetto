@@ -58,8 +58,12 @@ if (cluster.isPrimary) {
     }
 
     console.log(`❌ Worker ${worker.process.pid} died with code: ${code}, and signal: ${signal}`);
-    console.log('🔄 Starting a new worker...');
-    cluster.fork();
+    console.log('🔄 Restarting worker in 1.5s...');
+    setTimeout(() => {
+      if (!isShuttingDown) {
+        cluster.fork();
+      }
+    }, 1500).unref();
   });
 
   // Coordinated graceful shutdown for primary

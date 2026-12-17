@@ -322,11 +322,14 @@ echo "✅ Backend dependencies installed."
 
 echo ""
 echo "🛑 Gracefully stopping old Backend process on port $BACKEND_PORT..."
-# Send SIGTERM (-15) to allow ongoing payment requests and workers to finish cleanly
-fuser -k -15 "$BACKEND_PORT/tcp" || true
+if [ -f "/www/server/nodejs/vhost/pids/zetto.pid" ]; then
+    kill -15 "$(cat /www/server/nodejs/vhost/pids/zetto.pid)" 2>/dev/null || true
+fi
+pkill -15 -f "$BACKEND_PATH/index.mjs" 2>/dev/null || true
+fuser -k -15 "$BACKEND_PORT/tcp" 2>/dev/null || true
 
-# Wait up to 6 seconds for graceful shutdown
-for i in {1..6}; do
+# Wait up to 8 seconds for graceful shutdown
+for i in {1..8}; do
     if ! fuser "$BACKEND_PORT/tcp" >/dev/null 2>&1; then
         echo "✅ Backend stopped gracefully."
         break
@@ -335,20 +338,13 @@ for i in {1..6}; do
 done
 
 # If still bound to port after timeout, force terminate
-if fuser "$BACKEND_PORT/tcp" >/dev/null 2>&1; then
-    echo "⚠️ Backend still active after 6s. Sending force kill..."
-    fuser -k -9 "$BACKEND_PORT/tcp" || true
+if fuser "$BACKEND_PORT/tcp" >/dev/null 2>&1 || pgrep -f "$BACKEND_PATH/index.mjs" >/dev/null 2>&1; then
+    echo "⚠️ Backend still active after 8s. Sending force kill..."
+    pkill -9 -f "$BACKEND_PATH/index.mjs" 2>/dev/null || true
+    fuser -k -9 "$BACKEND_PORT/tcp" 2>/dev/null || true
     sleep 1
 fi
 echo "✅ Backend port $BACKEND_PORT is ready."
-
-echo ""
-echo "🚀 Starting Backend..."
-cd "$BACKEND_PATH"
-nohup bash -c "$BACKEND_START_COMMAND" > "$BACKEND_PATH/backend.log" 2>&1 &
-echo $! > "$BACKEND_PATH/backend.pid"
-sleep 3
-echo "✅ Backend started."
 
 echo ""
 echo "🔐 Fixing permissions..."
@@ -358,8 +354,28 @@ chown -R www:www "$APP_FRONTEND_PATH" || true
 echo "✅ Permissions fixed."
 
 echo ""
+echo "🚀 Starting Backend..."
+if [ -x "/www/server/nodejs/vhost/scripts/zetto.sh" ]; then
+    su -s /bin/bash www /www/server/nodejs/vhost/scripts/zetto.sh
+else
+    cd "$BACKEND_PATH"
+    nohup bash -c "$BACKEND_START_COMMAND" > "$BACKEND_PATH/backend.log" 2>&1 &
+    echo $! > "$BACKEND_PATH/backend.pid"
+fi
+echo "✅ Backend started."
+
+echo ""
 echo "🔍 Checking Backend port..."
-if ! fuser "$BACKEND_PORT/tcp" >/dev/null 2>&1; then
+PORT_READY=0
+for i in {1..15}; do
+    if fuser "$BACKEND_PORT/tcp" >/dev/null 2>&1; then
+        PORT_READY=1
+        break
+    fi
+    sleep 1
+done
+
+if [ "$PORT_READY" -ne 1 ]; then
     echo "❌ Backend is NOT running on port $BACKEND_PORT"
     echo "📜 --- BACKEND CRASH LOGS ---"
     cat "$BACKEND_PATH/backend.log" || true

@@ -102,14 +102,34 @@ function deleteUploadedImageByReference(string $uploadDir, string $reference, st
   return @unlink($targetPath);
 }
 
-// Rollback / explicit cleanup action for orphaned uploads.
-if (($_POST['action'] ?? '') === 'delete') {
-  $targetRef = (string) ($_POST['url'] ?? $_POST['oldUrl'] ?? $_POST['filename'] ?? '');
+// Rollback / explicit cleanup action for orphaned or deleted uploads.
+$rawInput = '';
+$jsonBody = [];
+if (stripos((string) ($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') !== false) {
+  $rawInput = (string) file_get_contents('php://input');
+  $decodedJson = json_decode($rawInput, true);
+  if (is_array($decodedJson)) {
+    $jsonBody = $decodedJson;
+  }
+}
+
+$requestAction = strtolower(trim((string) ($_POST['action'] ?? $_REQUEST['action'] ?? $jsonBody['action'] ?? '')));
+if ($requestAction === 'delete') {
+  $targetRef = (string) (
+    $_POST['url'] ??
+    $_POST['oldUrl'] ??
+    $_POST['filename'] ??
+    $_REQUEST['url'] ??
+    $jsonBody['url'] ??
+    $jsonBody['oldUrl'] ??
+    $jsonBody['filename'] ??
+    ''
+  );
   $deleted = deleteUploadedImageByReference($uploadDir, $targetRef);
   respond(200, [
     'success' => true,
     'deleted' => $deleted,
-    'message' => $deleted ? 'Old image deleted.' : 'No matching uploaded image found.'
+    'message' => $deleted ? 'Image deleted from server.' : 'No matching uploaded image found.'
   ]);
 }
 

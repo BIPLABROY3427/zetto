@@ -144,24 +144,42 @@ export const uploadImageToPhpServer = async (file, options = {}) => {
   return `/uploads/receipts/${localName}`;
 };
 
+const resolveDeleteEndpoint = (imageUrl, fallbackUploadUrl) => {
+  if (imageUrl.includes('/app/usdtapp/')) {
+    return 'https://image.payonixtech.com/app/usdtapp/imgupload.php';
+  }
+  if (imageUrl.includes('/app/payonixpay/')) {
+    return 'https://image.payonixtech.com/app/payonixpay/imgupload.php';
+  }
+  return fallbackUploadUrl;
+};
+
 export const deleteImageFromPhpServer = async (
   imageUrl,
   uploadUrl = process.env.USDT_IMAGE_UPLOAD_URL || DEFAULT_USDT_PHP_UPLOAD_URL
 ) => {
   if (!imageUrl || typeof imageUrl !== 'string' || !imageUrl.startsWith('http')) {
-    return;
+    return { ok: false, deleted: false };
   }
+  const targetEndpoint = resolveDeleteEndpoint(imageUrl, uploadUrl);
   try {
     const formData = new FormData();
     formData.append('action', 'delete');
     formData.append('url', imageUrl);
-    await fetch(uploadUrl, {
+    const res = await fetch(targetEndpoint, {
       method: 'POST',
       body: formData,
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(10000),
     });
-  } catch {
-    // Ignore rollback cleanup errors so original DB error stays visible
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      console.warn('PHP image delete HTTP error:', res.status, data?.message || '');
+      return { ok: false, deleted: false };
+    }
+    return { ok: true, deleted: Boolean(data?.deleted) };
+  } catch (err) {
+    console.warn('PHP image delete failed:', err?.message || err);
+    return { ok: false, deleted: false };
   }
 };
 

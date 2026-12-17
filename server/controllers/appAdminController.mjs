@@ -639,14 +639,24 @@ export const reviewAppDeposit = async (req, res) => {
   }
 };
 
-const cleanupUploadedReceiptFile = (fileUrl) => {
-  if (!fileUrl || typeof fileUrl !== 'string') return;
-  if (fileUrl.startsWith('http')) {
-    deleteImageFromPhpServer(fileUrl).catch(() => {});
-  } else if (fileUrl.startsWith('/uploads/')) {
-    const localFile = path.resolve(__adminDir, '..', fileUrl.replace(/^\/+/, ''));
-    fs.unlink(localFile, () => {});
+const cleanupUploadedReceiptFile = async (fileUrl) => {
+  if (!fileUrl || typeof fileUrl !== 'string') return false;
+  const cleanUrl = fileUrl.trim();
+  if (!cleanUrl) return false;
+  if (cleanUrl.startsWith('http')) {
+    const res = await deleteImageFromPhpServer(cleanUrl);
+    return Boolean(res?.deleted);
   }
+  if (cleanUrl.startsWith('/uploads/')) {
+    const localFile = path.resolve(__adminDir, '..', cleanUrl.replace(/^\/+/, ''));
+    try {
+      await fs.promises.unlink(localFile);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 };
 
 /**
@@ -665,6 +675,17 @@ export const deleteAppDeposit = async (req, res) => {
       return res.status(404).json({ status: false, message: 'Deposit request not found' });
     }
 
+    const linkedTxs = await AppTransaction.find({
+      transactionId: existing.referenceId,
+      userId: existing.userId,
+    })
+      .select('receiptUrl')
+      .lean();
+
+    const imageUrls = Array.from(
+      new Set([existing.receiptUrl, ...linkedTxs.map((t) => t.receiptUrl)].filter(Boolean))
+    );
+
     await Promise.all([
       AppTransaction.deleteMany({
         transactionId: existing.referenceId,
@@ -676,12 +697,16 @@ export const deleteAppDeposit = async (req, res) => {
       }),
     ]);
 
-    cleanupUploadedReceiptFile(existing.receiptUrl);
+    const deleteResults = await Promise.all(imageUrls.map((u) => cleanupUploadedReceiptFile(u)));
+    const imageDeleted = deleteResults.some(Boolean);
 
     return res.status(200).json({
       status: true,
-      message: `Deposit #${existing.referenceId} deleted.`,
+      message: imageDeleted
+        ? `Deposit #${existing.referenceId} and uploaded screenshot deleted.`
+        : `Deposit #${existing.referenceId} deleted.`,
       deletedId: id,
+      imageDeleted,
     });
   } catch (error) {
     console.error('Delete app deposit error:', error);
@@ -1416,6 +1441,17 @@ export const deleteAdminPayout = async (req, res) => {
       return res.status(404).json({ status: false, message: 'Payout request not found' });
     }
 
+    const linkedProofs = await AppPayoutProof.find({
+      payoutId: existing.payoutId,
+      userId: existing.userId,
+    })
+      .select('screenshotUrl')
+      .lean();
+
+    const payoutImages = Array.from(
+      new Set([existing.screenshotUrl, ...linkedProofs.map((p) => p.screenshotUrl)].filter(Boolean))
+    );
+
     await Promise.all([
       AppPayoutProof.deleteMany({
         payoutId: existing.payoutId,
@@ -1427,7 +1463,7 @@ export const deleteAdminPayout = async (req, res) => {
       }),
     ]);
 
-    cleanupUploadedReceiptFile(existing.screenshotUrl);
+    await Promise.all(payoutImages.map((u) => cleanupUploadedReceiptFile(u)));
 
     return res.status(200).json({
       status: true,

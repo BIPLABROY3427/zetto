@@ -70,8 +70,14 @@ const UsdtDeposit = () => {
     e.preventDefault();
     if (submitting) return;
 
-    if (!txId.trim()) {
+    const cleanTxId = txId.trim();
+    if (!cleanTxId) {
       setError("Please enter your TRC20 Transaction ID (TxID / Hash).");
+      setSuccess("");
+      return;
+    }
+    if (!/^[a-fA-F0-9]{64}$/.test(cleanTxId)) {
+      setError("Please enter a valid 64-character TRC20 Transaction ID (TxID / Hash).");
       setSuccess("");
       return;
     }

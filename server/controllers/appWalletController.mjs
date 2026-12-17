@@ -22,10 +22,261 @@ import { getLivePayoutFeed, registerPayoutFeedClient } from '../services/appPayo
 
 const USDT_TRC20_CONTRACT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
 const TRONSCAN_TX_INFO_URL = 'https://apilist.tronscanapi.com/api/transaction-info';
+const TRONGRID_BASE_URL = (process.env.TRONGRID_API_BASE || 'https://api.trongrid.io').replace(
+  /\/+$/,
+  ''
+);
 const TX_HASH_REGEX = /^[a-fA-F0-9]{64}$/;
 const MAX_USDT_TX_AGE_MS =
   Math.max(1, Number(process.env.USDT_MAX_TX_AGE_HOURS || 24)) * 60 * 60 * 1000;
 const MIN_USDT_DEPOSIT = Math.max(1, Number(process.env.APP_MIN_USDT_DEPOSIT || 100));
+
+const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+const tronBase58ToEvmHex = (base58Addr) => {
+  const clean = String(base58Addr || '').trim();
+  if (!clean) return '';
+  let num = 0n;
+  for (const ch of clean) {
+    const idx = BASE58_ALPHABET.indexOf(ch);
+    if (idx === -1) return '';
+    num = num * 58n + BigInt(idx);
+  }
+  const bytes = [];
+  while (num > 0n) {
+    bytes.push(Number(num & 0xffn));
+    num >>= 8n;
+  }
+  bytes.reverse();
+  let leadingZeros = 0;
+  for (const ch of clean) {
+    if (ch === '1') leadingZeros += 1;
+    else break;
+  }
+  const decoded = Buffer.concat([Buffer.alloc(leadingZeros), Buffer.from(bytes)]);
+  if (decoded.length !== 25 || decoded[0] !== 0x41) return '';
+  const payload = decoded.subarray(0, 21);
+  const checksum = decoded.subarray(21, 25);
+  const h1 = crypto.createHash('sha256').update(payload).digest();
+  const h2 = crypto.createHash('sha256').update(h1).digest();
+  if (!h2.subarray(0, 4).equals(checksum)) return '';
+  return `0x${payload.subarray(1, 21).toString('hex').toLowerCase()}`;
+};
+
+const normalizeTronAddressHex = (addr) => {
+  const raw = String(addr || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('T')) return tronBase58ToEvmHex(raw);
+  const lower = raw.toLowerCase();
+  if (lower.startsWith('0x') && lower.length === 42) return lower;
+  if (lower.startsWith('41') && lower.length === 42) return `0x${lower.slice(2)}`;
+  return lower;
+};
+
+const verifyUsdtTrc20OnChain = async (txHash, expectedRecipientAddress) => {
+  const expectedRecipientHex = normalizeTronAddressHex(expectedRecipientAddress);
+  const expectedContractHex = normalizeTronAddressHex(USDT_TRC20_CONTRACT);
+  const tronGridHeaders = process.env.TRONGRID_API_KEY
+    ? { 'TRON-PRO-API-KEY': process.env.TRONGRID_API_KEY.trim() }
+    : {};
+
+  // 1. Primary verification via TronGrid API (fast, no 3 RPS IP lock)
+  let tronGridReachable = false;
+  try {
+    const [txRes, eventsRes] = await Promise.all([
+      axios.post(
+        `${TRONGRID_BASE_URL}/wallet/gettransactionbyid`,
+        { value: txHash },
+        { headers: tronGridHeaders, timeout: 8000 }
+      ),
+      axios.get(`${TRONGRID_BASE_URL}/v1/transactions/${txHash}/events`, {
+        headers: tronGridHeaders,
+        timeout: 8000,
+      }),
+    ]);
+
+    tronGridReachable = true;
+    const txData = txRes?.data || {};
+    const events = Array.isArray(eventsRes?.data?.data) ? eventsRes.data.data : [];
+    const hasTx = Boolean(txData?.txID) || events.length > 0;
+
+    if (hasTx) {
+      const contractRet = txData?.ret?.[0]?.contractRet;
+      if (contractRet && contractRet !== 'SUCCESS') {
+        return {
+          ok: false,
+          statusCode: 400,
+          message: `TRON transaction failed on-chain (${contractRet}).`,
+        };
+      }
+
+      const txTimeMs = Number(events?.[0]?.block_timestamp || txData?.raw_data?.timestamp || 0);
+      if (txTimeMs > 0 && Date.now() - txTimeMs > MAX_USDT_TX_AGE_MS) {
+        return {
+          ok: false,
+          statusCode: 400,
+          message: 'This Transaction ID is expired (older than allowed window).',
+        };
+      }
+
+      const matchedTransfers = events.filter((ev) => {
+        if (ev?.event_name !== 'Transfer') return false;
+        const contractHex = normalizeTronAddressHex(ev?.contract_address);
+        const toHex = normalizeTronAddressHex(ev?.result?.to ?? ev?.result?.['1']);
+        return (
+          (ev?.contract_address === USDT_TRC20_CONTRACT || contractHex === expectedContractHex) &&
+          toHex === expectedRecipientHex
+        );
+      });
+
+      const grossUsdtRaw = matchedTransfers.reduce((sum, ev) => {
+        const rawVal = Number(ev?.result?.value ?? ev?.result?.['2'] ?? 0);
+        if (!Number.isFinite(rawVal) || rawVal <= 0) return sum;
+        return sum + rawVal / 1e6;
+      }, 0);
+      const grossUsdt = Number(grossUsdtRaw.toFixed(6));
+
+      if (grossUsdt <= 0) {
+        return {
+          ok: false,
+          statusCode: 400,
+          message:
+            'No USDT (TRC20) transfer to our deposit address was found in this Transaction ID.',
+        };
+      }
+
+      if (grossUsdt < MIN_USDT_DEPOSIT) {
+        return {
+          ok: false,
+          statusCode: 400,
+          message: `Verified on-chain amount is ${grossUsdt} USDT. Minimum USDT deposit is ${MIN_USDT_DEPOSIT} USDT.`,
+        };
+      }
+
+      return { ok: true, grossUsdt, provider: 'TronGrid' };
+    }
+  } catch (gridErr) {
+    console.warn('TronGrid verification error, trying TronScan fallback:', gridErr.message);
+  }
+
+  // 2. Fallback via TronScan API
+  try {
+    const tronScanHeaders = process.env.TRONSCAN_API_KEY
+      ? { 'TRON-PRO-API-KEY': process.env.TRONSCAN_API_KEY.trim() }
+      : {};
+    const tronRes = await axios.get(TRONSCAN_TX_INFO_URL, {
+      params: { hash: txHash },
+      headers: tronScanHeaders,
+      timeout: 8000,
+    });
+    const tronData = tronRes?.data || {};
+    if (tronData?.Error) {
+      if (tronGridReachable) {
+        return {
+          ok: false,
+          statusCode: 400,
+          message:
+            'Transaction ID not found on TRON network. Please wait 1-2 minutes after sending and retry.',
+        };
+      }
+      return {
+        ok: false,
+        statusCode: 502,
+        message: 'TRON explorer API is temporarily busy. Please retry in a few seconds.',
+      };
+    }
+
+    if (!tronData?.hash) {
+      return {
+        ok: false,
+        statusCode: 400,
+        message:
+          'Transaction ID not found on TRON network. Please check your TxID or wait 1-2 minutes after sending.',
+      };
+    }
+
+    if (tronData?.revert === true || tronData?.contractRet !== 'SUCCESS') {
+      return {
+        ok: false,
+        statusCode: 400,
+        message: 'This TRON transaction failed or was reverted on-chain.',
+      };
+    }
+
+    if (tronData?.confirmed !== true) {
+      return {
+        ok: false,
+        statusCode: 400,
+        message: 'Transaction is not yet confirmed on TRON. Please wait a minute and retry.',
+      };
+    }
+
+    if (Date.now() - Number(tronData?.timestamp || 0) > MAX_USDT_TX_AGE_MS) {
+      return {
+        ok: false,
+        statusCode: 400,
+        message: 'This Transaction ID is expired (older than allowed window).',
+      };
+    }
+
+    const transfers = Array.isArray(tronData?.trc20TransferInfo) ? tronData.trc20TransferInfo : [];
+    const matchedTransfers = transfers.filter(
+      (item) =>
+        item?.contract_address === USDT_TRC20_CONTRACT &&
+        String(item?.to_address || '').trim() === expectedRecipientAddress
+    );
+
+    const grossUsdtRaw = matchedTransfers.reduce((sum, item) => {
+      const decimals = Number(item?.decimals ?? 6);
+      const rawAmount = Number(item?.amount_str || 0);
+      if (
+        !Number.isFinite(decimals) ||
+        decimals < 0 ||
+        decimals > 18 ||
+        !Number.isFinite(rawAmount) ||
+        rawAmount <= 0
+      ) {
+        return sum;
+      }
+      return sum + rawAmount / Math.pow(10, decimals);
+    }, 0);
+    const grossUsdt = Number(grossUsdtRaw.toFixed(6));
+
+    if (grossUsdt <= 0) {
+      return {
+        ok: false,
+        statusCode: 400,
+        message:
+          'No USDT (TRC20) transfer to our deposit address was found in this Transaction ID.',
+      };
+    }
+
+    if (grossUsdt < MIN_USDT_DEPOSIT) {
+      return {
+        ok: false,
+        statusCode: 400,
+        message: `Verified on-chain amount is ${grossUsdt} USDT. Minimum USDT deposit is ${MIN_USDT_DEPOSIT} USDT.`,
+      };
+    }
+
+    return { ok: true, grossUsdt, provider: 'TronScan' };
+  } catch (scanErr) {
+    console.warn('TronScan verification error:', scanErr.message);
+    if (tronGridReachable) {
+      return {
+        ok: false,
+        statusCode: 400,
+        message:
+          'Transaction ID not found on TRON network. Please check your TxID or wait 1-2 minutes after sending.',
+      };
+    }
+    return {
+      ok: false,
+      statusCode: 502,
+      message: 'Unable to reach TRON API to verify this Transaction ID. Please try again.',
+    };
+  }
+};
 
 const DEFAULT_TRC20_ADDRESS =
   process.env.APP_USDT_TRC20_ADDRESS || 'THvGzaGmsjJx2P6sP7XtMEoNzvBjMoaHyj';
@@ -913,13 +1164,13 @@ export const submitUsdtDeposit = async (req, res) => {
     const rawTxHash = (fields.txId || fields.txHash || '').trim();
     const submittedUsdt = Number(fields.amountUsdt || 0);
 
-    if (!rawTxHash || rawTxHash.length < 6) {
+    if (!TX_HASH_REGEX.test(rawTxHash)) {
       return res.status(400).json({
         status: false,
-        message: 'Valid Transaction ID (TxID / Hash) is required',
+        message: 'Please enter a valid 64-character TRC20 Transaction ID (TxID / Hash)',
       });
     }
-    const txHash = TX_HASH_REGEX.test(rawTxHash) ? rawTxHash.toLowerCase() : rawTxHash;
+    const txHash = rawTxHash.toLowerCase();
     if (!file) {
       return res.status(400).json({
         status: false,
@@ -947,66 +1198,20 @@ export const submitUsdtDeposit = async (req, res) => {
     const rateInr = Number(config.usdtRateInr || DEFAULT_USDT_RATE);
     const trc20Address = (config.usdtTrc20Address || DEFAULT_TRC20_ADDRESS).trim();
 
-    let creditedUsdt =
-      Number.isFinite(submittedUsdt) && submittedUsdt > 0
-        ? Number(submittedUsdt.toFixed(6))
-        : 0;
-    let verificationNote =
-      creditedUsdt > 0
-        ? `Submitted ${creditedUsdt} USDT @ ₹${rateInr.toFixed(2)}/USDT with receipt — awaiting admin approval`
-        : 'Submitted TxID & receipt screenshot — awaiting admin verification & INR credit';
-    let titleStatusSuffix = 'Submitted for Admin Approval';
-
-    // Best-effort on-chain verification when a 64-char TRC20 hash is provided
-    if (TX_HASH_REGEX.test(rawTxHash)) {
-      try {
-        const tronRes = await axios.get(TRONSCAN_TX_INFO_URL, {
-          params: { hash: txHash },
-          timeout: 6000,
-        });
-        const tronData = tronRes?.data;
-        const transfers = Array.isArray(tronData?.trc20TransferInfo)
-          ? tronData.trc20TransferInfo
-          : [];
-        const matchedTransfers = transfers.filter(
-          (item) =>
-            item?.contract_address === USDT_TRC20_CONTRACT &&
-            item?.to_address === trc20Address
-        );
-        const grossUsdtRaw = matchedTransfers.reduce((sum, item) => {
-          const decimals = Number(item?.decimals ?? 6);
-          const rawAmount = Number(item?.amount_str || 0);
-          if (
-            !Number.isFinite(decimals) ||
-            decimals < 0 ||
-            decimals > 18 ||
-            !Number.isFinite(rawAmount) ||
-            rawAmount <= 0
-          ) {
-            return sum;
-          }
-          return sum + rawAmount / Math.pow(10, decimals);
-        }, 0);
-        const grossUsdt = Number(grossUsdtRaw.toFixed(6));
-
-        if (
-          tronData?.hash &&
-          tronData?.revert !== true &&
-          tronData?.contractRet === 'SUCCESS' &&
-          tronData?.confirmed === true &&
-          Date.now() - Number(tronData?.timestamp || 0) <= MAX_USDT_TX_AGE_MS &&
-          grossUsdt >= MIN_USDT_DEPOSIT
-        ) {
-          creditedUsdt = grossUsdt;
-          verificationNote = `On-chain verified: ${creditedUsdt} USDT @ ₹${rateInr.toFixed(2)}/USDT (0 platform fee)`;
-          titleStatusSuffix = 'Verified On-Chain';
-        }
-      } catch (tronErr) {
-        console.warn('TronScan lookup skipped/timeout, queueing for manual admin approval:', tronErr.message);
-      }
+    // Strict on-chain API verification BEFORE uploading receipt or saving deposit
+    const verification = await verifyUsdtTrc20OnChain(txHash, trc20Address);
+    if (!verification.ok) {
+      return res.status(verification.statusCode || 400).json({
+        status: false,
+        message: verification.message || 'USDT transaction verification failed.',
+      });
     }
 
-    // Always upload receipt screenshot so Admin can inspect & approve
+    const creditedUsdt = verification.grossUsdt;
+    const verificationNote = `On-chain verified (${verification.provider}): ${creditedUsdt} USDT @ ₹${rateInr.toFixed(2)}/USDT (0 platform fee)`;
+    const titleStatusSuffix = 'Verified On-Chain';
+
+    // Upload receipt screenshot only after blockchain API verification passes
     remoteImageUrl = await uploadImageToPhpServer(file);
 
     const amountInr = creditedUsdt > 0 ? Number((creditedUsdt * rateInr).toFixed(2)) : 0;
