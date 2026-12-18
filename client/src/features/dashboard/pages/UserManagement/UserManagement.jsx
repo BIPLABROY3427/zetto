@@ -35,6 +35,13 @@ const UserManagement = () => {
   const [txLoading, setTxLoading] = useState(false);
   const [isKycModalOpen, setIsKycModalOpen] = useState(false);
   const [kycRejectionReason, setKycRejectionReason] = useState('');
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [passwordData, setPasswordData] = useState({
+    newPassword: '',
+    confirmPassword: '',
+    showPassword: false,
+    submitting: false,
+  });
   const { confirm, confirmProps } = useConfirm();
 
   // Create Form State
@@ -128,6 +135,56 @@ const UserManagement = () => {
   const closeManageModal = () => {
     setIsModalOpen(false);
     setSelectedUser(null);
+  };
+
+  const openPasswordModal = (user) => {
+    setSelectedUser(user);
+    setPasswordData({
+      newPassword: '',
+      confirmPassword: '',
+      showPassword: false,
+      submitting: false,
+    });
+    setIsPasswordModalOpen(true);
+  };
+
+  const closePasswordModal = () => {
+    setIsPasswordModalOpen(false);
+    setSelectedUser(null);
+    setPasswordData({
+      newPassword: '',
+      confirmPassword: '',
+      showPassword: false,
+      submitting: false,
+    });
+  };
+
+  const handleAdminChangePassword = async (e) => {
+    e.preventDefault();
+    if (!selectedUser || passwordData.submitting) return;
+
+    if (!passwordData.newPassword || passwordData.newPassword.length < 6) {
+      toast.error('New password must be at least 6 characters');
+      return;
+    }
+
+    if (passwordData.newPassword !== passwordData.confirmPassword) {
+      toast.error('Passwords do not match');
+      return;
+    }
+
+    try {
+      setPasswordData((prev) => ({ ...prev, submitting: true }));
+      const { data } = await api.put(`/users/${selectedUser._id}/password`, {
+        newPassword: passwordData.newPassword,
+      });
+      toast.success(data?.message || `Password updated for ${selectedUser.name}`);
+      closePasswordModal();
+    } catch (error) {
+      console.error('Error updating password:', error);
+      toast.error(error.response?.data?.message || 'Failed to update password');
+      setPasswordData((prev) => ({ ...prev, submitting: false }));
+    }
   };
 
   const openTxModal = async (user) => {
@@ -272,6 +329,8 @@ const UserManagement = () => {
 
 
   const isSuperAdmin = currentUser?.role === 'superadmin';
+  const canChangePassword = isSuperAdmin || hasPerm('User Management', 'edit');
+  const showActionsColumn = isSuperAdmin || canChangePassword;
 
   const filteredUsers = users; // Now filtered by backend
 
@@ -352,12 +411,12 @@ const UserManagement = () => {
                     <th>Commission</th>
                     <th>KYC</th>
                     <th>Joined</th>
-                    {isSuperAdmin && <th>Actions</th>}
+                    {showActionsColumn && <th>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {filteredUsers.length === 0 ? (
-                    <tr><td colSpan={isSuperAdmin ? 8 : 7}>
+                    <tr><td colSpan={showActionsColumn ? 9 : 8}>
                       <div className="pg-empty"><p>No users found</p></div>
                     </td></tr>
                   ) : filteredUsers.map(user => (
@@ -408,31 +467,55 @@ const UserManagement = () => {
                         </div>
                       </td>
                       <td className="um-date">{new Date(user.createdAt).toLocaleDateString('en-IN')}</td>
-                      {isSuperAdmin && (
+                      {showActionsColumn && (
                         <td>
                           {user.role !== 'superadmin' ? (
                             <div className="um-actions">
-                              <button
-                                className="pg-btn pg-btn-secondary pg-btn-sm"
-                                onClick={e => { e.stopPropagation(); openManageModal(user); }}
-                              >Manage</button>
-                              <button
-                                className="pg-btn pg-btn-secondary pg-btn-sm"
-                                onClick={e => { e.stopPropagation(); openTxModal(user); }}
-                              >Txns</button>
-                              <button
-                                className={`pg-btn pg-btn-sm ${user.isActive !== false ? 'pg-btn-danger' : 'pg-btn-secondary'}`}
-                                onClick={e => handleToggleBan(user, e)}
-                              >
-                                {user.isActive !== false ? 'Ban' : 'Unban'}
-                              </button>
-                              <button
-                                className="pg-btn pg-btn-danger pg-btn-sm"
-                                onClick={() => handleDelete(user._id, user.name)}
-                              >Del</button>
+                              {isSuperAdmin && (
+                                <>
+                                  <button
+                                    className="pg-btn pg-btn-secondary pg-btn-sm"
+                                    onClick={e => { e.stopPropagation(); openManageModal(user); }}
+                                  >Manage</button>
+                                  <button
+                                    className="pg-btn pg-btn-secondary pg-btn-sm"
+                                    onClick={e => { e.stopPropagation(); openTxModal(user); }}
+                                  >Txns</button>
+                                </>
+                              )}
+                              {canChangePassword && (
+                                <button
+                                  className="pg-btn pg-btn-secondary pg-btn-sm"
+                                  onClick={e => { e.stopPropagation(); openPasswordModal(user); }}
+                                  title="Change password without verification"
+                                >🔑 Password</button>
+                              )}
+                              {isSuperAdmin && (
+                                <>
+                                  <button
+                                    className={`pg-btn pg-btn-sm ${user.isActive !== false ? 'pg-btn-danger' : 'pg-btn-secondary'}`}
+                                    onClick={e => handleToggleBan(user, e)}
+                                  >
+                                    {user.isActive !== false ? 'Ban' : 'Unban'}
+                                  </button>
+                                  <button
+                                    className="pg-btn pg-btn-danger pg-btn-sm"
+                                    onClick={() => handleDelete(user._id, user.name)}
+                                  >Del</button>
+                                </>
+                              )}
                             </div>
                           ) : (
-                            <span className="um-superadmin-lock">🔒 Protected</span>
+                            <div className="um-actions">
+                              <span className="um-superadmin-lock">🔒 Protected</span>
+                              {isSuperAdmin && (
+                                <button
+                                  className="pg-btn pg-btn-secondary pg-btn-sm"
+                                  onClick={e => { e.stopPropagation(); openPasswordModal(user); }}
+                                  title="Change password without verification"
+                                >🔑 Password</button>
+                              )}
+                            </div>
                           )}
                         </td>
                       )}
@@ -841,6 +924,69 @@ const UserManagement = () => {
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── CHANGE USER PASSWORD MODAL (NO VERIFICATION) ── */}
+        {isPasswordModalOpen && selectedUser && (
+          <div className="pg-modal-backdrop" onClick={e => e.target === e.currentTarget && closePasswordModal()}>
+            <div className="pg-modal pg-modal-sm">
+              <div className="pg-modal-header">
+                <h3 className="pg-modal-title">🔑 Change Password — {selectedUser.name}</h3>
+                <button className="pg-modal-close" onClick={closePasswordModal}>✕</button>
+              </div>
+              <form onSubmit={handleAdminChangePassword}>
+                <div className="pg-modal-body pg-form">
+                  <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: '12.5px', color: '#475569' }}>
+                    <div><strong>User:</strong> {selectedUser.name} ({selectedUser.email})</div>
+                    <div style={{ marginTop: 4, color: '#64748b' }}>
+                      Direct admin password reset — no OTP or current password required.
+                    </div>
+                  </div>
+
+                  <div className="pg-form-row">
+                    <label className="pg-label"><span className="pg-label-req">*</span> New Password</label>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <input
+                        type={passwordData.showPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        className="pg-field"
+                        placeholder="Enter new password (min 6 chars)"
+                        value={passwordData.newPassword}
+                        onChange={e => setPasswordData(prev => ({ ...prev, newPassword: e.target.value }))}
+                      />
+                      <button
+                        type="button"
+                        className="pg-btn pg-btn-secondary pg-btn-sm"
+                        onClick={() => setPasswordData(prev => ({ ...prev, showPassword: !prev.showPassword }))}
+                      >
+                        {passwordData.showPassword ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="pg-form-row">
+                    <label className="pg-label"><span className="pg-label-req">*</span> Confirm New Password</label>
+                    <input
+                      type={passwordData.showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      className="pg-field"
+                      placeholder="Re-enter new password"
+                      value={passwordData.confirmPassword}
+                      onChange={e => setPasswordData(prev => ({ ...prev, confirmPassword: e.target.value }))}
+                    />
+                  </div>
+                </div>
+                <div className="pg-modal-footer">
+                  <button type="button" className="pg-btn pg-btn-secondary" onClick={closePasswordModal} disabled={passwordData.submitting}>Cancel</button>
+                  <button type="submit" className="pg-btn pg-btn-primary" disabled={passwordData.submitting}>
+                    {passwordData.submitting ? 'Updating...' : 'Update Password'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}

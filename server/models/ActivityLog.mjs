@@ -21,6 +21,10 @@ const activityLogSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    userAgent: {
+      type: String,
+      default: '',
+    },
   },
   {
     timestamps: true,

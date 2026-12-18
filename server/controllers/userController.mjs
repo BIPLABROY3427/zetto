@@ -1,11 +1,14 @@
 import formidable from 'formidable';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 import sharp from 'sharp';
 import mongoose from 'mongoose';
 import User from '../models/User.mjs';
 import Transaction from '../models/Transaction.mjs';
-import { logActivity } from '../services/activityLogger.mjs';
+import ActivityLog from '../models/ActivityLog.mjs';
+import { getSessionFingerprint, logActivity } from '../services/activityLogger.mjs';
 import { moderateImage } from '../services/MediaModerationService.mjs';
 
 // Get all users
@@ -140,6 +143,62 @@ export const deleteUser = async (req, res) => {
   } catch (error) {
     console.error('Error deleting user:', error);
     res.status(500).json({ status: false, message: 'Server error deleting user' });
+  }
+};
+
+// Update any user's password directly by Admin/Superadmin without verification
+// Accessible by: superadmin, or admin with 'User Management' edit permission
+export const adminUpdateUserPassword = async (req, res) => {
+  try {
+    if (!hasPerm(req, 'User Management', 'edit')) {
+      return res.status(403).json({
+        status: false,
+        message: 'You do not have permission to change user passwords',
+      });
+    }
+
+    const { newPassword } = req.body;
+    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
+      return res.status(400).json({
+        status: false,
+        message: 'New password must be at least 6 characters long',
+      });
+    }
+
+    const targetUser = await User.findById(req.params.id);
+    if (!targetUser) {
+      return res.status(404).json({ status: false, message: 'User not found' });
+    }
+
+    if (targetUser.role === 'superadmin' && req.user.role !== 'superadmin') {
+      return res.status(403).json({
+        status: false,
+        message: 'Only superadmin can change a superadmin password',
+      });
+    }
+
+    // Assign plain password so User.mjs pre('save') hook hashes it exactly once
+    targetUser.password = newPassword;
+    if (String(targetUser._id) !== String(req.user._id)) {
+      targetUser.refreshTokens = [];
+      targetUser.loginSessions = [];
+    }
+    await targetUser.save();
+
+    logActivity(
+      req.user._id,
+      'admin_password_change',
+      `Admin updated password for user ${targetUser.email}`,
+      req
+    );
+
+    res.status(200).json({
+      status: true,
+      message: `Password updated successfully for ${targetUser.name}`,
+    });
+  } catch (error) {
+    console.error('Error updating user password:', error);
+    res.status(500).json({ status: false, message: 'Server error updating password' });
   }
 };
 
@@ -290,11 +349,175 @@ export const getUserTransactions = async (req, res) => {
   }
 };
 
+// Get user login sessions and auth/login history
+// Accessible by: superadmin, admin
+export const getUserLoginSessions = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { page = 1, limit = 10 } = req.query;
+
+    if (!id || !mongoose.Types.ObjectId.isValid(id) || id.length !== 24) {
+      return res.status(400).json({ status: false, message: 'Invalid User ID format' });
+    }
+
+    const user = await User.findById(id)
+      .select('name email refreshTokens loginSessions updatedAt')
+      .lean();
+
+    if (!user) {
+      return res.status(404).json({ status: false, message: 'User not found' });
+    }
+
+    const sessionMetaMap = new Map(
+      (Array.isArray(user.loginSessions) ? user.loginSessions : []).map((s) => [s.fingerprint, s])
+    );
+
+    const nowMs = Date.now();
+    const activeSessions = (Array.isArray(user.refreshTokens) ? user.refreshTokens : [])
+      .map((token) => {
+        const fingerprint = getSessionFingerprint(token);
+        const decoded = jwt.decode(token);
+        const meta = sessionMetaMap.get(fingerprint);
+        const issuedAt = meta?.loginAt
+          ? new Date(meta.loginAt)
+          : decoded?.iat
+            ? new Date(decoded.iat * 1000)
+            : null;
+        const expiresAt = meta?.expiresAt
+          ? new Date(meta.expiresAt)
+          : decoded?.exp
+            ? new Date(decoded.exp * 1000)
+            : null;
+        const isExpired = expiresAt ? expiresAt.getTime() <= nowMs : false;
+
+        return {
+          fingerprint,
+          ip: meta?.ip || '',
+          userAgent: meta?.userAgent || '',
+          loginAt: issuedAt,
+          lastActiveAt: meta?.lastActiveAt || issuedAt,
+          expiresAt,
+          isExpired,
+        };
+      })
+      .sort((a, b) => new Date(b.loginAt || 0) - new Date(a.loginAt || 0));
+
+    const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+    const parsedLimit = Math.min(50, Math.max(1, parseInt(limit, 10) || 10));
+    const skipAmount = (parsedPage - 1) * parsedLimit;
+
+    const historyQuery = {
+      userId: id,
+      action: {
+        $in: [
+          'login',
+          'logout',
+          'password_change',
+          'admin_password_change',
+          'admin_session_revoke',
+        ],
+      },
+    };
+
+    const [history, totalCount, lastLoginDoc] = await Promise.all([
+      ActivityLog.find(historyQuery)
+        .sort({ createdAt: -1 })
+        .skip(skipAmount)
+        .limit(parsedLimit)
+        .lean(),
+      ActivityLog.countDocuments(historyQuery),
+      ActivityLog.findOne({ userId: id, action: 'login' })
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
+
+    return res.status(200).json({
+      status: true,
+      activeSessions,
+      activeSessionCount: activeSessions.filter((s) => !s.isExpired).length,
+      lastLoginAt: lastLoginDoc?.createdAt || activeSessions[0]?.loginAt || null,
+      lastLoginIp: lastLoginDoc?.ip || activeSessions[0]?.ip || '',
+      history,
+      pagination: {
+        totalRecords: totalCount,
+        totalPages: Math.max(1, Math.ceil(totalCount / parsedLimit)),
+        currentPage: parsedPage,
+        limit: parsedLimit,
+      },
+    });
+  } catch (error) {
+    console.error('Error getting user login sessions:', error);
+    return res.status(500).json({ status: false, message: 'Server error fetching login sessions' });
+  }
+};
+
+// Revoke one or all active login sessions for a user
+// Accessible by: superadmin, or admin with 'User Management' edit permission
+export const revokeUserSessions = async (req, res) => {
+  try {
+    if (!hasPerm(req, 'User Management', 'edit')) {
+      return res.status(403).json({
+        status: false,
+        message: 'You do not have permission to manage user sessions',
+      });
+    }
+
+    const { id } = req.params;
+    if (!id || !mongoose.Types.ObjectId.isValid(id) || id.length !== 24) {
+      return res.status(400).json({ status: false, message: 'Invalid User ID format' });
+    }
+
+    const targetUser = await User.findById(id);
+    if (!targetUser) {
+      return res.status(404).json({ status: false, message: 'User not found' });
+    }
+
+    if (targetUser.role === 'superadmin' && req.user.role !== 'superadmin') {
+      return res.status(403).json({
+        status: false,
+        message: 'Only superadmin can revoke superadmin sessions',
+      });
+    }
+
+    const fingerprint = String(req.query.fingerprint || req.body?.fingerprint || '').trim();
+    if (fingerprint) {
+      targetUser.refreshTokens = (targetUser.refreshTokens || []).filter(
+        (token) => getSessionFingerprint(token) !== fingerprint
+      );
+      targetUser.loginSessions = (targetUser.loginSessions || []).filter(
+        (session) => session.fingerprint !== fingerprint
+      );
+    } else {
+      targetUser.refreshTokens = [];
+      targetUser.loginSessions = [];
+    }
+
+    await targetUser.save();
+
+    logActivity(
+      targetUser._id,
+      'admin_session_revoke',
+      fingerprint
+        ? `Admin (${req.user.email}) revoked login session ${fingerprint.slice(0, 8).toUpperCase()}`
+        : `Admin (${req.user.email}) terminated all active login sessions`,
+      req
+    );
+
+    return res.status(200).json({
+      status: true,
+      message: fingerprint
+        ? 'Login session revoked successfully'
+        : 'All active login sessions terminated',
+      activeSessionCount: targetUser.refreshTokens.length,
+    });
+  } catch (error) {
+    console.error('Error revoking user sessions:', error);
+    return res.status(500).json({ status: false, message: 'Server error revoking sessions' });
+  }
+};
+
 // Create a new user (Directly by Admin/Superadmin without OTP)
 // Accessible by: superadmin
-import bcrypt from 'bcrypt';
-import crypto from 'crypto';
-
 export const createUser = async (req, res) => {
   try {
     const { name, email, password, role } = req.body;
@@ -303,12 +526,11 @@ export const createUser = async (req, res) => {
       return res.status(400).json({ status: false, message: 'All fields are required' });
     }
 
-    const existingUser = await User.findOne({ email });
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
       return res.status(400).json({ status: false, message: 'Email already exists' });
     }
-
-    const hashedPassword = await bcrypt.hash(password, 12);
 
     let finalRole = role || 'user';
     let finalCustomRole = null;
@@ -319,17 +541,21 @@ export const createUser = async (req, res) => {
       finalCustomRole = role;
     }
 
+    // Pass plain password so User.mjs pre('save') hook hashes it once (avoid double hashing)
     const newUser = await User.create({
-      name,
-      email,
-      password: hashedPassword,
+      name: String(name).trim(),
+      email: normalizedEmail,
+      password,
       isVerified: true, // Auto verified
       role: finalRole,
       customRole: finalCustomRole,
       apiKey: crypto.randomBytes(8).toString('hex')
     });
 
-    res.status(201).json({ status: true, message: 'User created successfully', user: newUser });
+    const userSafe = newUser.toObject();
+    delete userSafe.password;
+
+    res.status(201).json({ status: true, message: 'User created successfully', user: userSafe });
   } catch (error) {
     console.error('Error creating user:', error);
     res.status(500).json({ status: false, message: 'Server error creating user' });

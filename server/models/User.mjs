@@ -38,6 +38,16 @@ const userSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    loginSessions: [
+      {
+        fingerprint: { type: String, required: true },
+        ip: { type: String, default: '' },
+        userAgent: { type: String, default: '' },
+        loginAt: { type: Date, default: Date.now },
+        lastActiveAt: { type: Date, default: Date.now },
+        expiresAt: { type: Date },
+      }
+    ],
     // --- KYC Fields ---
     kycStatus: {
       type: String,

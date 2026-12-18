@@ -3,7 +3,31 @@ import ActivityLog from '../models/ActivityLog.mjs';
 import jwt from 'jsonwebtoken';
 import { redisClient } from '../config/config.mjs';
 import { sendSignupOTP, sendPasswordResetOTP } from '../utils/email.mjs';
-import { logActivity } from '../services/activityLogger.mjs';
+import { extractRequestMeta, getSessionFingerprint, logActivity } from '../services/activityLogger.mjs';
+
+const buildSessionRecord = (refreshTokenValue, req, loginAt = new Date()) => {
+  const decoded = jwt.decode(refreshTokenValue);
+  const { ip, userAgent } = extractRequestMeta(req);
+  return {
+    fingerprint: getSessionFingerprint(refreshTokenValue),
+    ip,
+    userAgent,
+    loginAt,
+    lastActiveAt: new Date(),
+    expiresAt: decoded?.exp ? new Date(decoded.exp * 1000) : null,
+  };
+};
+
+const pruneExpiredSessions = (user) => {
+  const now = Date.now();
+  if (Array.isArray(user.loginSessions)) {
+    user.loginSessions = user.loginSessions.filter(
+      (s) => !s.expiresAt || new Date(s.expiresAt).getTime() > now
+    );
+  } else {
+    user.loginSessions = [];
+  }
+};
 
 const generateTokens = (userId) => {
   if (!process.env.JWT_SECRET || !process.env.JWT_REFRESH_SECRET) {
@@ -158,7 +182,8 @@ export const login = async (req, res) => {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
-    const user = await User.findOne({ email }).select('+password').populate('customRole');
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail }).select('+password').populate('customRole');
     if (!user) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
@@ -175,6 +200,8 @@ export const login = async (req, res) => {
     const { accessToken, refreshToken } = generateTokens(user._id);
 
     user.refreshTokens.push(refreshToken);
+    pruneExpiredSessions(user);
+    user.loginSessions.push(buildSessionRecord(refreshToken, req));
     await user.save();
 
     // Format role details to send to frontend
@@ -230,8 +257,19 @@ export const refreshToken = async (req, res) => {
       const { accessToken, refreshToken: newRefreshToken } = generateTokens(userWithToken._id);
 
       // Rotate token
+      const oldFingerprint = getSessionFingerprint(tokenFromRequest);
+      const existingSession = Array.isArray(userWithToken.loginSessions)
+        ? userWithToken.loginSessions.find((s) => s.fingerprint === oldFingerprint)
+        : null;
       userWithToken.refreshTokens = userWithToken.refreshTokens.filter((t) => t !== tokenFromRequest);
       userWithToken.refreshTokens.push(newRefreshToken);
+      pruneExpiredSessions(userWithToken);
+      userWithToken.loginSessions = userWithToken.loginSessions.filter(
+        (s) => s.fingerprint !== oldFingerprint
+      );
+      userWithToken.loginSessions.push(
+        buildSessionRecord(newRefreshToken, req, existingSession?.loginAt || new Date())
+      );
       await userWithToken.save();
 
       res.status(200).json({
@@ -252,8 +290,12 @@ export const logout = async (req, res) => {
 
     if (userId && tokenToInvalidate) {
       // Properly invalidate the specific refresh token from the database
+      const fingerprint = getSessionFingerprint(tokenToInvalidate);
       await User.findByIdAndUpdate(userId, {
-        $pull: { refreshTokens: tokenToInvalidate }
+        $pull: {
+          refreshTokens: tokenToInvalidate,
+          loginSessions: { fingerprint },
+        },
       });
     }
 

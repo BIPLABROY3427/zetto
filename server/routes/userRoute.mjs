@@ -1,5 +1,5 @@
 import express from 'express';
-import { approveKYC, createUser, deleteUser, getAllUsers, getMyProfile, getUserById, getUserTransactions, rejectKYC, updateAllUsersCommission, updateMyProfile, updateUserPermissions, updateUserRole, uploadKYC } from '../controllers/userController.mjs';
+import { adminUpdateUserPassword, approveKYC, createUser, deleteUser, getAllUsers, getMyProfile, getUserById, getUserLoginSessions, getUserTransactions, rejectKYC, revokeUserSessions, updateAllUsersCommission, updateMyProfile, updateUserPermissions, updateUserRole, uploadKYC } from '../controllers/userController.mjs';
 import { requireRole, verifyAuth } from '../middlewares/roleAuth.mjs';
 
 const router = express.Router();
@@ -31,11 +31,20 @@ router.put('/:id/role', requireRole('superadmin'), updateUserRole);
 // Update user permissions (Superadmin & Admin with permission)
 router.put('/:id/permissions', requireRole('superadmin', 'admin'), updateUserPermissions);
 
+// Direct admin password change without verification
+router.put('/:id/password', requireRole('superadmin', 'admin'), adminUpdateUserPassword);
+
 // Delete user (Superadmin & Admin with permission)
 router.delete('/:id', requireRole('superadmin', 'admin'), deleteUser);
 
 // Get user specific transactions (Superadmin and Admin can view)
 router.get('/:id/transactions', requireRole('superadmin', 'admin'), getUserTransactions);
+
+// Get user login sessions and activity history (Superadmin and Admin can view)
+router.get('/:id/sessions', requireRole('superadmin', 'admin'), getUserLoginSessions);
+
+// Revoke one or all active user login sessions
+router.delete('/:id/sessions', requireRole('superadmin', 'admin'), revokeUserSessions);
 
 // Get single user details by ID (Superadmin and Admin can view)
 router.get('/:id', requireRole('superadmin', 'admin'), getUserById);

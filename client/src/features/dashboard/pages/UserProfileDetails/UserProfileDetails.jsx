@@ -3,12 +3,21 @@ import {
   FiArrowDownLeft,
   FiArrowLeft,
   FiArrowUpRight,
-  FiDollarSign, FiSettings,
+  FiClock,
+  FiDollarSign,
+  FiGlobe,
+  FiLogOut,
+  FiMonitor,
+  FiSettings,
+  FiShield,
   FiUser
 } from 'react-icons/fi';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import ConfirmDialog from '../../../../components/ui/ConfirmDialog/ConfirmDialog';
+import useConfirm from '../../../../components/ui/ConfirmDialog/useConfirm';
 import Pagination from '../../../../components/ui/Pagination/Pagination';
+import { useAuth } from '../../../../context/AuthContext';
 import api from '../../../../services/apiClient';
 import './UserProfileDetails.css';
 
@@ -18,15 +27,57 @@ const statusClass = (s) => {
   return 'pg-status pg-status-failed';
 };
 
+const formatUserAgent = (ua) => {
+  if (!ua) return 'Browser / API Session';
+  let browser = 'Browser';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) browser = 'Chrome';
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) browser = 'Safari';
+  else if (/Postman|curl|axios/i.test(ua)) browser = 'API Client';
+
+  let os = '';
+  if (/iPhone|iPad/i.test(ua)) os = 'iOS';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  return os ? `${browser} · ${os}` : browser;
+};
+
+const actionBadgeInfo = (action) => {
+  if (action === 'login') return { label: 'Login', cls: 'pg-badge pg-badge-green' };
+  if (action === 'logout') return { label: 'Logout', cls: 'pg-badge pg-badge-gray' };
+  if (action === 'admin_session_revoke') return { label: 'Session Revoked', cls: 'pg-badge pg-badge-red' };
+  if (action === 'admin_password_change' || action === 'password_change') {
+    return { label: 'Password Updated', cls: 'pg-badge pg-badge-amber' };
+  }
+  return { label: action || 'Activity', cls: 'pg-badge pg-badge-blue' };
+};
+
 const UserProfileDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user: currentUser } = useAuth();
+  const { confirm, confirmProps } = useConfirm();
   const [user, setUser] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [pagination, setPagination] = useState(null);
+
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [activeSessions, setActiveSessions] = useState([]);
+  const [activeSessionCount, setActiveSessionCount] = useState(0);
+  const [lastLoginAt, setLastLoginAt] = useState(null);
+  const [lastLoginIp, setLastLoginIp] = useState('');
+  const [loginHistory, setLoginHistory] = useState([]);
+  const [sessionPage, setSessionPage] = useState(1);
+  const [sessionLimit, setSessionLimit] = useState(10);
+  const [sessionPagination, setSessionPagination] = useState(null);
+  const [revokingKey, setRevokingKey] = useState('');
 
   useEffect(() => {
     if (!id) return;
@@ -75,6 +126,65 @@ const UserProfileDetails = () => {
     };
     loadTransactions();
   }, [id, page, limit]);
+
+  const fetchSessions = async (targetPage = sessionPage, targetLimit = sessionLimit) => {
+    if (!id) return;
+    try {
+      setSessionLoading(true);
+      const res = await api.get(`/users/${id}/sessions`, {
+        params: { page: targetPage, limit: targetLimit },
+      });
+      setActiveSessions(res.data.activeSessions || []);
+      setActiveSessionCount(res.data.activeSessionCount || 0);
+      setLastLoginAt(res.data.lastLoginAt || null);
+      setLastLoginIp(res.data.lastLoginIp || '');
+      setLoginHistory(res.data.history || []);
+      setSessionPagination(res.data.pagination || null);
+    } catch (err) {
+      if (err?.response?.status !== 404) {
+        toast.error(err.response?.data?.message || 'Failed to load login sessions');
+      }
+    } finally {
+      setSessionLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!id) return;
+    fetchSessions(sessionPage, sessionLimit);
+  }, [id, sessionPage, sessionLimit]);
+
+  const canManageSessions =
+    currentUser?.role === 'superadmin' ||
+    currentUser?.permissions?.['User Management']?.edit === true;
+
+  const handleRevokeSession = async (fingerprint = '') => {
+    if (!user || revokingKey) return;
+    const isAll = !fingerprint;
+    const ok = await confirm({
+      title: isAll ? 'Terminate All Sessions?' : 'Revoke Login Session?',
+      message: isAll
+        ? `Force logout all active sessions for ${user.name}?`
+        : `Revoke session ${fingerprint.slice(0, 8).toUpperCase()} for ${user.name}?`,
+      confirmText: isAll ? 'Logout All' : 'Revoke',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
+    try {
+      setRevokingKey(fingerprint || 'all');
+      const res = await api.delete(`/users/${id}/sessions`, {
+        params: fingerprint ? { fingerprint } : undefined,
+      });
+      toast.success(res.data?.message || 'Session updated');
+      fetchSessions(sessionPage, sessionLimit);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to revoke session');
+    } finally {
+      setRevokingKey('');
+    }
+  };
 
   if (loading) return <div className="pg-root"><div className="pg-loading">Loading profile...</div></div>;
   if (!user) return <div className="pg-root"><div className="pg-empty"><p>User not found</p></div></div>;
@@ -257,6 +367,152 @@ const UserProfileDetails = () => {
           />
         </div>
       </div>
+
+      {/* Active Login Sessions */}
+      <div className="pg-card">
+        <div className="pg-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          <h4 className="pg-card-title">
+            <span className="pg-card-title-icon"><FiShield /></span>
+            Active Login Sessions
+          </h4>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span className="tk-count">{activeSessionCount} active</span>
+            {canManageSessions && activeSessions.length > 0 && (
+              <button
+                type="button"
+                className="pg-btn pg-btn-danger pg-btn-sm"
+                disabled={Boolean(revokingKey)}
+                onClick={() => handleRevokeSession('')}
+              >
+                <FiLogOut /> {revokingKey === 'all' ? 'Terminating...' : 'Force Logout All'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="upd-session-summary">
+          <span>
+            <strong>Last Login:</strong>{' '}
+            {lastLoginAt
+              ? new Date(lastLoginAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+              : 'Never logged in'}
+          </span>
+          {lastLoginIp && (
+            <span>
+              <strong>Last IP:</strong> {lastLoginIp}
+            </span>
+          )}
+        </div>
+
+        {sessionLoading ? (
+          <div className="pg-loading">Loading sessions...</div>
+        ) : activeSessions.length === 0 ? (
+          <div className="pg-empty"><p>No active login sessions for this user</p></div>
+        ) : (
+          <div className="upd-session-list">
+            {activeSessions.map((session) => (
+              <div key={session.fingerprint} className="upd-session-item">
+                <div className="upd-session-main">
+                  <div className="upd-session-title">
+                    <FiMonitor />
+                    <span>{formatUserAgent(session.userAgent)}</span>
+                    <span className="upd-session-code">
+                      SES-{session.fingerprint.slice(0, 8).toUpperCase()}
+                    </span>
+                    <span className={`pg-status ${session.isExpired ? 'pg-status-failed' : 'pg-status-completed'}`}>
+                      {session.isExpired ? 'Expired' : 'Active'}
+                    </span>
+                  </div>
+                  <div className="upd-session-meta">
+                    <span>
+                      <FiGlobe style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                      IP: {session.ip || 'Not recorded'}
+                    </span>
+                    <span>
+                      <FiClock style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                      Logged in:{' '}
+                      {session.loginAt
+                        ? new Date(session.loginAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+                        : 'N/A'}
+                    </span>
+                    {session.expiresAt && (
+                      <span>
+                        Expires:{' '}
+                        {new Date(session.expiresAt).toLocaleDateString('en-IN', { dateStyle: 'medium' })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {canManageSessions && (
+                  <button
+                    type="button"
+                    className="pg-btn pg-btn-secondary pg-btn-sm"
+                    disabled={Boolean(revokingKey)}
+                    onClick={() => handleRevokeSession(session.fingerprint)}
+                  >
+                    {revokingKey === session.fingerprint ? 'Revoking...' : 'Revoke'}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Login & Auth History */}
+      <div className="pg-card">
+        <div className="pg-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h4 className="pg-card-title">
+            <span className="pg-card-title-icon"><FiClock /></span>
+            Login History
+          </h4>
+          <span className="tk-count">{sessionPagination?.totalRecords || loginHistory.length} events</span>
+        </div>
+        <div className="pg-table-wrap">
+          {sessionLoading ? (
+            <div className="pg-loading">Loading login history...</div>
+          ) : loginHistory.length === 0 ? (
+            <div className="pg-empty"><p>No login history recorded for this user</p></div>
+          ) : (
+            <table className="pg-table">
+              <thead>
+                <tr>
+                  <th>Event</th>
+                  <th>Description</th>
+                  <th>IP Address</th>
+                  <th>Device / Browser</th>
+                  <th>Date & Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loginHistory.map((item) => {
+                  const badge = actionBadgeInfo(item.action);
+                  return (
+                    <tr key={item._id}>
+                      <td><span className={badge.cls}>{badge.label}</span></td>
+                      <td>{item.description}</td>
+                      <td style={{ fontFamily: 'monospace', fontSize: '0.82rem' }}>{item.ip || 'N/A'}</td>
+                      <td style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                        {formatUserAgent(item.userAgent)}
+                      </td>
+                      <td style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
+                        {new Date(item.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          <Pagination
+            pagination={sessionPagination}
+            onPageChange={setSessionPage}
+            onLimitChange={(newLimit) => { setSessionLimit(newLimit); setSessionPage(1); }}
+          />
+        </div>
+      </div>
+
+      <ConfirmDialog {...confirmProps} />
     </div>
   );
 };
