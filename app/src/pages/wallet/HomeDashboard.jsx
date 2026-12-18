@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import apiClient, {
   getApiErrorMessage,
@@ -53,12 +53,26 @@ const resolveAvatarSrc = (avatarUrl) => {
   return SERVER_BASE ? `${SERVER_BASE}${avatarUrl}` : avatarUrl;
 };
 
+const buildPaymentSetup = (banksRes, upisRes) => {
+  const banksList = Array.isArray(banksRes?.data?.data) ? banksRes.data.data : [];
+  const upisList = Array.isArray(upisRes?.data?.data) ? upisRes.data.data : [];
+  return {
+    bankAccountsCount: banksList.length,
+    upiIdsCount: upisList.length,
+    hasBankAccount: banksList.length > 0,
+    hasUpiId: upisList.length > 0,
+  };
+};
+
 const HomeDashboard = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const [dismissedSetup, setDismissedSetup] = useState({ bank: false, upi: false });
   const [hideBalance, setHideBalance] = useState(
     () => localStorage.getItem(HIDE_BALANCE_KEY) === "1"
   );
   const [dashboard, setDashboard] = useState(null);
+  const [fallbackSetup, setFallbackSetup] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -85,10 +99,27 @@ const HomeDashboard = () => {
     const controller = new AbortController();
     let active = true;
 
+    const fetchSetupFallback = (signal) =>
+      Promise.all([
+        apiClient.get("/banks", { signal }),
+        apiClient.get("/upis", { signal }),
+      ])
+        .then(([banksRes, upisRes]) => {
+          if (!active) return;
+          setFallbackSetup(buildPaymentSetup(banksRes, upisRes));
+        })
+        .catch(() => {
+          // ignore fallback setup check failure
+        });
+
     apiClient
       .get("/dashboard", { signal: controller.signal })
       .then(({ data }) => {
-        if (active) applyDashboardData(data);
+        if (!active) return;
+        applyDashboardData(data);
+        if (!data?.data?.paymentSetup) {
+          fetchSetupFallback(controller.signal);
+        }
       })
       .catch((err) => {
         if (!active || err?.code === "ERR_CANCELED" || err?.name === "CanceledError") {
@@ -112,6 +143,17 @@ const HomeDashboard = () => {
     try {
       const { data } = await apiClient.get("/dashboard");
       applyDashboardData(data);
+      if (!data?.data?.paymentSetup) {
+        try {
+          const [banksRes, upisRes] = await Promise.all([
+            apiClient.get("/banks"),
+            apiClient.get("/upis"),
+          ]);
+          setFallbackSetup(buildPaymentSetup(banksRes, upisRes));
+        } catch {
+          // ignore fallback setup check failure
+        }
+      }
     } catch (err) {
       setError(getApiErrorMessage(err, "Failed to load wallet dashboard."));
     } finally {
@@ -143,6 +185,32 @@ const HomeDashboard = () => {
   const pendingCount = dashboard?.pendingPayoutCount || 0;
   const latestPending = dashboard?.latestPendingPayout || null;
   const recentTransactions = dashboard?.recentTransactions || [];
+  const paymentSetup = dashboard?.paymentSetup || fallbackSetup;
+  const needsBankSetup = Boolean(
+    paymentSetup && !paymentSetup.hasBankAccount && !dismissedSetup.bank
+  );
+  const needsUpiSetup = Boolean(
+    paymentSetup && !paymentSetup.hasUpiId && !dismissedSetup.upi
+  );
+  const activeSetupPopup = needsBankSetup ? "bank" : needsUpiSetup ? "upi" : null;
+
+  const handleCloseSetupPopup = () => {
+    if (!activeSetupPopup) return;
+    setDismissedSetup((prev) => ({
+      ...prev,
+      [activeSetupPopup]: true,
+    }));
+  };
+
+  const handleOpenSetupPage = () => {
+    if (activeSetupPopup === "bank") {
+      navigate("/dashboard/bank-accounts");
+      return;
+    }
+    if (activeSetupPopup === "upi") {
+      navigate("/dashboard/upi-details");
+    }
+  };
 
   return (
     <div className="wallet-page">
@@ -419,6 +487,122 @@ const HomeDashboard = () => {
 
         <WalletBottomNav active="home" />
       </main>
+
+      {activeSetupPopup && (
+        <div
+          className="setup-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="setup-modal-title"
+        >
+          <div key={activeSetupPopup} className="setup-modal-card">
+            <button
+              type="button"
+              className="setup-modal-close"
+              onClick={handleCloseSetupPopup}
+              aria-label="Close popup"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M18 6L6 18M6 6L18 18"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+
+            <span
+              className={`setup-modal-step-pill ${activeSetupPopup === "upi" ? "upi" : ""}`}
+            >
+              {activeSetupPopup === "bank"
+                ? "Bank Account Required"
+                : "UPI ID Required"}
+            </span>
+
+            <div
+              className={`setup-modal-icon-ring ${activeSetupPopup === "upi" ? "upi" : ""}`}
+            >
+              {activeSetupPopup === "bank" ? (
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M3 10H21M5 10V18M9 10V18M15 10V18M19 10V18M2 20H22M12 3L21 7.5V10H3V7.5L12 3Z"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              ) : (
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M7 7H17C18.1 7 19 7.9 19 9V15C19 16.1 18.1 17 17 17H7C5.9 17 5 16.1 5 15V9C5 7.9 5.9 7 7 7ZM8.5 12H11.5M14.5 10.5L16.5 12L14.5 13.5"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </div>
+
+            <h2 id="setup-modal-title" className="setup-modal-title">
+              {activeSetupPopup === "bank"
+                ? "Add Your Bank Account"
+                : "Add Your UPI ID"}
+            </h2>
+
+            <p className="setup-modal-desc">
+              {activeSetupPopup === "bank"
+                ? "To receive payments and settlements smoothly, you must add a bank account first."
+                : "Please add your UPI ID to receive instant payments and payouts directly into your account."}
+            </p>
+
+            <div className="setup-modal-highlight">
+              <span
+                className={`setup-modal-highlight-dot ${activeSetupPopup === "upi" ? "upi" : ""}`}
+              />
+              <span>
+                {activeSetupPopup === "bank"
+                  ? "Payments will only be received after linking your Bank Account or UPI ID."
+                  : "Link a verified UPI handle (e.g. name@okaxis) to start receiving UPI payments."}
+              </span>
+            </div>
+
+            <div className="setup-modal-actions">
+              <button
+                type="button"
+                className={`setup-modal-primary-btn ${activeSetupPopup === "upi" ? "upi" : ""}`}
+                onClick={handleOpenSetupPage}
+              >
+                <span>
+                  {activeSetupPopup === "bank"
+                    ? "Add Bank Account Now"
+                    : "Add UPI ID Now"}
+                </span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M5 12H19M19 12L13 6M19 12L13 18"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+
+              <button
+                type="button"
+                className="setup-modal-later-btn"
+                onClick={handleCloseSetupPopup}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

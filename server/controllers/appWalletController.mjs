@@ -507,7 +507,9 @@ export const getHomeDashboard = async (req, res) => {
         .sort({ createdAt: -1 })
         .lean(),
       AppNotification.countDocuments({ userId, unread: true }),
-      AppProfile.findOne({ userId }).select('avatarUrl settings.defaultCurrency').lean(),
+      AppProfile.findOne({ userId })
+        .select('avatarUrl settings.defaultCurrency bankAccounts upiIds')
+        .lean(),
     ]);
 
     const { balance: syncedBalance, changed } = await syncPendingZettoPayList(
@@ -530,6 +532,9 @@ export const getHomeDashboard = async (req, res) => {
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
       .slice(0, 4);
 
+    const bankAccountsCount = Array.isArray(profile?.bankAccounts) ? profile.bankAccounts.length : 0;
+    const upiIdsCount = Array.isArray(profile?.upiIds) ? profile.upiIds.length : 0;
+
     return res.status(200).json({
       status: true,
       data: {
@@ -545,6 +550,12 @@ export const getHomeDashboard = async (req, res) => {
           holdReason: req.appUser.holdReason || '',
           avatarUrl: profile?.avatarUrl || '',
           defaultCurrency: profile?.settings?.defaultCurrency || 'INR',
+        },
+        paymentSetup: {
+          bankAccountsCount,
+          upiIdsCount,
+          hasBankAccount: bankAccountsCount > 0,
+          hasUpiId: upiIdsCount > 0,
         },
         unreadNotificationCount,
         pendingPayoutCount: pendingPayouts.length,
@@ -796,9 +807,11 @@ async function syncZettoPayDepositStatus(deposit, appUser, timeoutMs = 12000) {
         timeout: timeoutMs,
       });
 
-      const gwStatus = String(gwRes.data?.status || '').toLowerCase();
+      const gwStatus = String(
+        gwRes.data?.status || gwRes.data?.data?.status || ''
+      ).toLowerCase();
 
-      if (gwStatus === 'completed') {
+      if (gwStatus === 'completed' || gwStatus === 'success' || gwStatus === 'paid') {
         const transitioned = await AppDeposit.findOneAndUpdate(
           { _id: latestDeposit._id, status: { $in: ['pending', 'processing'] } },
           { $set: { status: 'completed' } },
@@ -808,8 +821,12 @@ async function syncZettoPayDepositStatus(deposit, appUser, timeoutMs = 12000) {
         if (transitioned) {
           changed = true;
           latestDeposit = transitioned;
-          const bonusInr = Number(latestDeposit.bonusInr || 0);
-          const creditInr = Number((Number(latestDeposit.amountInr || 0) + bonusInr).toFixed(2));
+          const baseInr = Number(latestDeposit.amountInr || 0);
+          const bonusInr =
+            Number(latestDeposit.bonusInr) > 0
+              ? Number(latestDeposit.bonusInr)
+              : Number((baseInr * 0.08).toFixed(2));
+          const creditInr = Number((baseInr + bonusInr).toFixed(2));
           const [updatedUser] = await Promise.all([
             AppUser.findByIdAndUpdate(
               latestDeposit.userId,
@@ -1105,7 +1122,7 @@ export const startInternalZettoPaySyncJob = () => {
         createdAt: { $gte: cutoff },
       })
         .sort({ createdAt: -1 })
-        .limit(10);
+        .limit(20);
 
       for (const dep of pending) {
         const appUser = await AppUser.findById(dep.userId).select('walletBalance').lean();
@@ -1116,7 +1133,7 @@ export const startInternalZettoPaySyncJob = () => {
     } finally {
       running = false;
     }
-  }, 20000);
+  }, 10000);
 
   if (typeof timer.unref === 'function') {
     timer.unref();

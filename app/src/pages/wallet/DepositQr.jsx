@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import apiClient, { getApiErrorMessage } from "../../services/apiClient";
@@ -7,24 +7,44 @@ import { formatInr } from "./walletData";
 import { WalletBackButton } from "./WalletUI";
 
 const PRESET_AMOUNTS = [
+  { value: 2000, label: "₹2k" },
+  { value: 5000, label: "₹5k" },
   { value: 10000, label: "₹10k" },
-  { value: 15000, label: "₹15k" },
   { value: 20000, label: "₹20k" },
-  { value: 25000, label: "₹25k" },
 ];
-const MIN_DEPOSIT_INR = 10000;
+const MIN_DEPOSIT_INR = 2000;
 const DEPOSIT_COMMISSION_RATE = 0.08;
 
 const DepositQr = () => {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
   const navigate = useNavigate();
 
-  const [amount, setAmount] = useState("10000");
+  const [amount, setAmount] = useState("2000");
+  const [liveBalance, setLiveBalance] = useState(null);
   const [processing, setProcessing] = useState(false);
   const [paymentOrder, setPaymentOrder] = useState(null);
   const [error, setError] = useState("");
 
-  const balance = Number(user?.balance ?? 0);
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get("/dashboard")
+      .then(({ data }) => {
+        const bal = data?.data?.user?.balance;
+        if (active && typeof bal === "number") {
+          setLiveBalance(bal);
+          updateUser({ balance: bal });
+        }
+      })
+      .catch(() => {
+        // fallback cleanly to cached auth balance
+      });
+    return () => {
+      active = false;
+    };
+  }, [updateUser]);
+
+  const balance = Number(liveBalance ?? user?.balance ?? 0);
   const numericAmount = Math.max(0, Number(amount) || 0);
   const bonusInr = Number((numericAmount * DEPOSIT_COMMISSION_RATE).toFixed(2));
   const totalWalletCredit = Number((numericAmount + bonusInr).toFixed(2));
@@ -34,7 +54,7 @@ const DepositQr = () => {
     if (processing) return;
 
     if (!Number.isFinite(numericAmount) || numericAmount < MIN_DEPOSIT_INR) {
-      setError("Minimum deposit amount is ₹10,000 via ZettoPay.");
+      setError("Minimum deposit amount is ₹2,000 via ZettoPay.");
       return;
     }
 
@@ -121,9 +141,8 @@ const DepositQr = () => {
                   key={preset.value}
                   type="button"
                   disabled={processing}
-                  className={`deposit-chip ${
-                    numericAmount === preset.value ? "active" : ""
-                  }`}
+                  className={`deposit-chip ${numericAmount === preset.value ? "active" : ""
+                    }`}
                   onClick={() => setAmount(String(preset.value))}
                 >
                   <span>{preset.label}</span>

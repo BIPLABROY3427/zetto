@@ -272,32 +272,42 @@ const UpiDetails = () => {
                           {isBusy ? "Updating..." : "Set Primary"}
                         </button>
                       )}
+
+                      {isPrimary && (
+                        <span className="upi-verified-inline">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                            <circle cx="12" cy="12" r="9" fill="currentColor" />
+                            <path
+                              d="M8.5 12.5L10.8 14.8L15.5 9.8"
+                              stroke="#FFFFFF"
+                              strokeWidth="2.1"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                          <span>{isVerified ? "Verified" : "Pending"}</span>
+                        </span>
+                      )}
                     </div>
 
-                    {isPrimary ? (
-                      <span className="upi-verified-inline">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-                          <circle cx="12" cy="12" r="9" fill="currentColor" />
-                          <path
-                            d="M8.5 12.5L10.8 14.8L15.5 9.8"
-                            stroke="#FFFFFF"
-                            strokeWidth="2.1"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                        <span>{isVerified ? "Verified" : "Pending"}</span>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="upi-text-btn danger"
-                        disabled={isBusy}
-                        onClick={() => handleRemove(id)}
-                      >
-                        {isBusy ? "Removing..." : "Remove"}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="upi-text-btn danger"
+                      disabled={isBusy}
+                      onClick={() => handleRemove(id)}
+                      aria-label={`Delete ${item.handle}`}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                        <path
+                          d="M3 6H21M8 6V4C8 3.4 8.4 3 9 3H15C15.6 3 16 3.4 16 4V6M19 6V20C19 20.6 18.6 21 18 21H6C5.4 21 5 20.6 5 20V6M10 11V17M14 11V17"
+                          stroke="currentColor"
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span>{isBusy ? "Deleting..." : "Delete"}</span>
+                    </button>
                   </div>
                 </article>
               );
