@@ -12,6 +12,7 @@ const UserManagement = () => {
   const navigate = useNavigate();
   const [users, setUsers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -84,7 +85,7 @@ const UserManagement = () => {
       fetchUsers();
     }, 500);
     return () => clearTimeout(delayDebounceFn);
-  }, [searchTerm, page, limit]);
+  }, [searchTerm, page, limit, sortBy]);
 
   const fetchRoles = async () => {
     try {
@@ -98,7 +99,9 @@ const UserManagement = () => {
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      const { data } = await api.get('/users', { params: { page, limit, search: searchTerm } });
+      const { data } = await api.get('/users', {
+        params: { page, limit, search: searchTerm, sort: sortBy },
+      });
       setUsers(data.users || []);
       setPagination(data.pagination);
     } catch (error) {
@@ -332,7 +335,31 @@ const UserManagement = () => {
   const canChangePassword = isSuperAdmin || hasPerm('User Management', 'edit');
   const showActionsColumn = isSuperAdmin || canChangePassword;
 
-  const filteredUsers = users; // Now filtered by backend
+  const getEffectivePayinPercent = (user) =>
+    user.commission?.payin?.percent ?? (user.commissionRate || 0.05) * 100;
+
+  const filteredUsers = [...users].sort((a, b) => {
+    if (sortBy === 'oldest') {
+      return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+    }
+    if (sortBy === 'balance_desc') {
+      return (Number(b.walletBalance) || 0) - (Number(a.walletBalance) || 0);
+    }
+    if (sortBy === 'balance_asc') {
+      return (Number(a.walletBalance) || 0) - (Number(b.walletBalance) || 0);
+    }
+    if (sortBy === 'commission_asc') {
+      const diff = getEffectivePayinPercent(a) - getEffectivePayinPercent(b);
+      if (diff !== 0) return diff;
+      return (Number(a.commission?.payin?.flat) || 0) - (Number(b.commission?.payin?.flat) || 0);
+    }
+    if (sortBy === 'commission_desc') {
+      const diff = getEffectivePayinPercent(b) - getEffectivePayinPercent(a);
+      if (diff !== 0) return diff;
+      return (Number(b.commission?.payin?.flat) || 0) - (Number(a.commission?.payin?.flat) || 0);
+    }
+    return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+  });
 
   const roleClass = (r) => {
     if (r === 'superadmin') return 'pg-badge pg-badge-red';
@@ -361,6 +388,19 @@ const UserManagement = () => {
                 onChange={e => { setSearchTerm(e.target.value); setPage(1); }}
               />
             </div>
+            <select
+              className="pg-select um-sort-select"
+              aria-label="Sort users"
+              value={sortBy}
+              onChange={e => { setSortBy(e.target.value); setPage(1); }}
+            >
+              <option value="newest">Sort: New to Old</option>
+              <option value="oldest">Sort: Old to New</option>
+              <option value="balance_desc">Balance: High to Low</option>
+              <option value="balance_asc">Balance: Low to High</option>
+              <option value="commission_asc">Commission: Low to High</option>
+              <option value="commission_desc">Commission: High to Low</option>
+            </select>
             <button className="pg-btn pg-btn-secondary" onClick={fetchUsers}>↻ Refresh</button>
             {isSuperAdmin && (
               <>

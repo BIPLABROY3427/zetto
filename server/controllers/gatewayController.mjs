@@ -62,8 +62,8 @@ export const createPaymentIntent = async (req, res) => {
         const { amount, customerDetails, description } = req.body;
         const merchant = req.user;
 
-        if (!amount || amount < 200) {
-            return res.status(400).json({ success: false, message: 'Minimum amount is 200 INR' });
+        if (!amount || amount < 100) {
+            return res.status(400).json({ success: false, message: 'Minimum amount is 100 INR' });
         }
 
         if (merchant.isPayinEnabled === false) {

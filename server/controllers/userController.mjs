@@ -13,10 +13,30 @@ import { moderateImage } from '../services/MediaModerationService.mjs';
 
 // Get all users
 // Accessible by: admin, staff
+const USER_SORT_OPTIONS = {
+  newest: { createdAt: -1 },
+  oldest: { createdAt: 1 },
+  balance_desc: { walletBalance: -1, createdAt: -1 },
+  balance_asc: { walletBalance: 1, createdAt: -1 },
+  commission_asc: {
+    'commission.payin.percent': 1,
+    'commission.payin.flat': 1,
+    'commission.payout.percent': 1,
+    createdAt: -1,
+  },
+  commission_desc: {
+    'commission.payin.percent': -1,
+    'commission.payin.flat': -1,
+    'commission.payout.percent': -1,
+    createdAt: -1,
+  },
+};
+
 export const getAllUsers = async (req, res) => {
   try {
-    const { page = 1, limit = 10, search = '' } = req.query;
-    
+    const { page = 1, limit = 10, search = '', sort = 'newest' } = req.query;
+    const sortSpec = USER_SORT_OPTIONS[sort] || USER_SORT_OPTIONS.newest;
+
     const query = {};
     if (search.trim() !== '') {
       const trimmedSearch = search.trim();
@@ -32,15 +52,17 @@ export const getAllUsers = async (req, res) => {
       query.$or = orConditions;
     }
 
-    const skipAmount = (parseInt(page) - 1) * parseInt(limit);
+    const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+    const parsedLimit = Math.max(1, parseInt(limit, 10) || 10);
+    const skipAmount = (parsedPage - 1) * parsedLimit;
 
     const [users, totalCount] = await Promise.all([
       User.find(query)
         .select('-password')
         .populate('customRole')
-        .sort({ createdAt: -1 })
+        .sort(sortSpec)
         .skip(skipAmount)
-        .limit(parseInt(limit)),
+        .limit(parsedLimit),
       User.countDocuments(query)
     ]);
 
@@ -49,9 +71,9 @@ export const getAllUsers = async (req, res) => {
       users,
       pagination: {
         totalRecords: totalCount,
-        totalPages: Math.ceil(totalCount / parseInt(limit)),
-        currentPage: parseInt(page),
-        limit: parseInt(limit)
+        totalPages: Math.ceil(totalCount / parsedLimit),
+        currentPage: parsedPage,
+        limit: parsedLimit
       }
     });
   } catch (error) {

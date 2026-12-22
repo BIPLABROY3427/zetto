@@ -105,7 +105,7 @@ const PayinOrder = () => {
 
   const handleCreatePayment = async (e) => {
     e.preventDefault();
-    if (!amount || Number(amount) < 200) return toast.error('Minimum amount is ₹200');
+    if (!amount || Number(amount) < 100) return toast.error('Minimum amount is ₹100');
     try {
       setCreating(true);
       const res = await api.post('/v1/gateway/payment', {
@@ -291,9 +291,9 @@ const PayinOrder = () => {
                   <div className="pg-form-row">
                     <label className="pg-label"><span className="pg-label-req">*</span> Amount (INR)</label>
                     <input
-                      type="number" min="200" required
+                      type="number" min="100" required
                       className="pg-field"
-                      placeholder="Minimum ₹200"
+                      placeholder="Minimum ₹100"
                       value={amount}
                       onChange={e => setAmount(e.target.value)}
                     />

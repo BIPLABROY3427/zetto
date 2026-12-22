@@ -2,10 +2,11 @@
 .um-heading { margin: 0; font-size: 1.1rem; font-weight: 700; color: var(--text-primary); }
 .um-sub     { margin: 2px 0 0; font-size: 0.85rem; color: var(--text-secondary); }
 
-/* Search in toolbar */
+/* Search & Sort in toolbar */
 .um-search-wrap { position: relative; display: flex; align-items: center; }
 .um-search-icon { position: absolute; left: 10px; font-size: 0.85rem; pointer-events: none; color: var(--text-secondary); }
 .um-search      { padding-left: 2rem !important; min-width: 260px; }
+.um-sort-select { width: auto; min-width: 210px; }
 
 /* Count badge */
 .um-count {

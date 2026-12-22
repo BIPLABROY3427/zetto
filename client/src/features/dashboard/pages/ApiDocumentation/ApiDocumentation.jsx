@@ -427,7 +427,7 @@ const ApiDocumentation = () => {
                   <td><code>amount</code></td>
                   <td>Number</td>
                   <td><span className="badge-required">Yes</span></td>
-                  <td>The transaction amount in INR (Min: 200).</td>
+                  <td>The transaction amount in INR (Min: 100).</td>
                 </tr>
                 <tr>
                   <td><code>description</code></td>
