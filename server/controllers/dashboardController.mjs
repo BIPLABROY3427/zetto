@@ -479,6 +479,9 @@ export const getAdminAnalytics = async (req, res) => {
           successAmount: {
             $sum: { $cond: [{ $and: [{ $eq: ["$type", "payment"] }, { $eq: ["$status", "completed"] }] }, "$amount", 0] }
           },
+          successCommission: {
+            $sum: { $cond: [{ $and: [{ $eq: ["$type", "payment"] }, { $eq: ["$status", "completed"] }] }, { $ifNull: ["$commissionAmount", 0] }, 0] }
+          },
           pendingCount: {
             $sum: { $cond: [{ $and: [{ $eq: ["$type", "payment"] }, { $eq: ["$status", "pending"] }] }, 1, 0] }
           },
@@ -502,6 +505,9 @@ export const getAdminAnalytics = async (req, res) => {
           },
           payoutSuccessAmount: {
             $sum: { $cond: [{ $and: [{ $eq: ["$type", "withdrawal"] }, { $eq: ["$status", "completed"] }] }, "$amount", 0] }
+          },
+          payoutSuccessCommission: {
+            $sum: { $cond: [{ $and: [{ $eq: ["$type", "withdrawal"] }, { $eq: ["$status", "completed"] }] }, { $ifNull: ["$commissionAmount", 0] }, 0] }
           },
           payoutPendingCount: {
             $sum: { $cond: [{ $and: [{ $eq: ["$type", "withdrawal"] }, { $eq: ["$status", "pending"] }] }, 1, 0] }
@@ -533,6 +539,7 @@ export const getAdminAnalytics = async (req, res) => {
           totalCreatedAmount: 1,
           successCount: 1,
           successAmount: 1,
+          successCommission: 1,
           pendingCount: 1,
           pendingAmount: 1,
           failedCount: 1,
@@ -541,6 +548,7 @@ export const getAdminAnalytics = async (req, res) => {
           payoutCreatedAmount: 1,
           payoutSuccessCount: 1,
           payoutSuccessAmount: 1,
+          payoutSuccessCommission: 1,
           payoutPendingCount: 1,
           payoutPendingAmount: 1,
           payoutFailedCount: 1,

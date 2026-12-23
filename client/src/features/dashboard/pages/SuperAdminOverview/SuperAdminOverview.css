@@ -51,6 +51,58 @@
 .sa-payin-val  { font-weight: 700; color: #16a34a; }
 .sa-payout-val { font-weight: 700; color: #b45309; }
 
+/* Profit & Loss Card */
+.sa-pnl-card { margin-bottom: 1.5rem; }
+.sa-pnl-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  padding: 1.25rem 1.5rem;
+}
+.sa-pnl-box {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 1rem 1.1rem;
+  background: #f8fafc;
+}
+.sa-pnl-box.profit {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+.sa-pnl-box.loss {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.sa-pnl-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  margin-bottom: 0.5rem;
+}
+.sa-pnl-net {
+  font-size: 1.35rem;
+  font-weight: 800;
+  margin-bottom: 0.55rem;
+}
+.sa-pnl-net.profit { color: #16a34a; }
+.sa-pnl-net.loss { color: #dc2626; }
+.sa-pnl-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  color: #475569;
+}
+.sa-pnl-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.sa-pnl-row strong { color: #0f172a; }
+
 @media (max-width: 900px) {
   .sa-grid { grid-template-columns: 1fr; }
+  .sa-pnl-grid { grid-template-columns: 1fr; }
 }

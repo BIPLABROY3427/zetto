@@ -43,15 +43,51 @@ const SuperAdminOverview = () => {
     finally { setLoading(false); }
   };
 
-  const calculateProfit = (m) => (m.payins.commission || 0) + (m.payouts.commission || 0);
-  const todayProfit = calculateProfit(data.todayMetrics);
-  const yesterdayProfit = calculateProfit(data.yesterdayMetrics);
+  const AEROPAY_PAYIN_FEE_RATE = 0.042; // 4.2%
+  const AEROPAY_PAYOUT_FEE_RATE = 0.03; // 3%
+  const AEROPAY_PAYOUT_FLAT_FEE = 7; // ₹7 per completed payout
+
+  const computeMetricsPnl = (m) => {
+    const payinAmount = Number(m?.payins?.amount || 0);
+    const payinGrossFee = Number(m?.payins?.commission || 0);
+    const payinAeroFee = payinAmount * AEROPAY_PAYIN_FEE_RATE;
+    const payinNet = payinGrossFee - payinAeroFee;
+
+    const payoutAmount = Number(m?.payouts?.amount || 0);
+    const payoutCount = Number(m?.payouts?.count || 0);
+    const payoutGrossFee = Number(m?.payouts?.commission || 0);
+    const payoutAeroFee = (payoutAmount * AEROPAY_PAYOUT_FEE_RATE) + (payoutCount * AEROPAY_PAYOUT_FLAT_FEE);
+    const payoutNet = payoutGrossFee - payoutAeroFee;
+
+    const grossFee = payinGrossFee + payoutGrossFee;
+    const aeroFee = payinAeroFee + payoutAeroFee;
+    const netProfit = grossFee - aeroFee;
+
+    return {
+      payinAmount,
+      payinGrossFee,
+      payinAeroFee,
+      payinNet,
+      payoutAmount,
+      payoutCount,
+      payoutGrossFee,
+      payoutAeroFee,
+      payoutNet,
+      grossFee,
+      aeroFee,
+      netProfit,
+    };
+  };
+
+  const todayPnl = computeMetricsPnl(data.todayMetrics);
+  const yesterdayPnl = computeMetricsPnl(data.yesterdayMetrics);
 
   const totals = analytics.allMerchantsStats.reduce((acc, curr) => {
     acc.createdAmount += (curr.totalCreatedAmount || 0);
     acc.createdCount += (curr.totalLinksCreated || 0);
     acc.successAmount += (curr.successAmount || 0);
     acc.successCount += (curr.successCount || 0);
+    acc.successCommission += (curr.successCommission || 0);
     acc.pendingAmount += (curr.pendingAmount || 0);
     acc.pendingCount += (curr.pendingCount || 0);
     acc.failedAmount += (curr.failedAmount || 0);
@@ -60,17 +96,37 @@ const SuperAdminOverview = () => {
     acc.payoutCreatedCount += (curr.payoutCreatedCount || 0);
     acc.payoutSuccessAmount += (curr.payoutSuccessAmount || 0);
     acc.payoutSuccessCount += (curr.payoutSuccessCount || 0);
+    acc.payoutSuccessCommission += (curr.payoutSuccessCommission || 0);
     acc.payoutPendingAmount += (curr.payoutPendingAmount || 0);
     acc.payoutPendingCount += (curr.payoutPendingCount || 0);
     acc.payoutFailedAmount += (curr.payoutFailedAmount || 0);
     acc.payoutFailedCount += (curr.payoutFailedCount || 0);
     return acc;
   }, {
-    createdAmount: 0, createdCount: 0, successAmount: 0, successCount: 0,
+    createdAmount: 0, createdCount: 0, successAmount: 0, successCount: 0, successCommission: 0,
     pendingAmount: 0, pendingCount: 0, failedAmount: 0, failedCount: 0,
-    payoutCreatedAmount: 0, payoutCreatedCount: 0, payoutSuccessAmount: 0, payoutSuccessCount: 0,
+    payoutCreatedAmount: 0, payoutCreatedCount: 0, payoutSuccessAmount: 0, payoutSuccessCount: 0, payoutSuccessCommission: 0,
     payoutPendingAmount: 0, payoutPendingCount: 0, payoutFailedAmount: 0, payoutFailedCount: 0
   });
+
+  const periodPnl = computeMetricsPnl({
+    payins: {
+      amount: totals.successAmount,
+      commission: totals.successCommission,
+      count: totals.successCount,
+    },
+    payouts: {
+      amount: totals.payoutSuccessAmount,
+      commission: totals.payoutSuccessCommission,
+      count: totals.payoutSuccessCount,
+    },
+  });
+
+  const formatSignedInr = (val) => {
+    const num = Number(val || 0);
+    const absFormatted = Math.abs(num).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    return num < 0 ? `-₹${absFormatted}` : `₹${absFormatted}`;
+  };
 
   return (
     <div className="pg-root">
@@ -101,9 +157,16 @@ const SuperAdminOverview = () => {
         </div>
         <div className="pg-stat-card">
           <div className="sa-stat-icon green"><FiDollarSign /></div>
-          <div className="pg-stat-label">Today's Gross Profit</div>
-          <div className="pg-stat-val green">₹{todayProfit.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</div>
-          <div className="pg-stat-sub">Yesterday: ₹{yesterdayProfit.toLocaleString('en-IN')}</div>
+          <div className="pg-stat-label">Today's Net {todayPnl.netProfit >= 0 ? 'Profit' : 'Loss'}</div>
+          <div className="pg-stat-val" style={{ color: todayPnl.netProfit >= 0 ? '#16a34a' : '#dc2626' }}>
+            {formatSignedInr(todayPnl.netProfit)}
+          </div>
+          <div className="pg-stat-sub">
+            Gross: ₹{todayPnl.grossFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })} | AeroPay: ₹{todayPnl.aeroFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+          </div>
+          <div className="pg-stat-sub">
+            Yesterday Net: {formatSignedInr(yesterdayPnl.netProfit)}
+          </div>
         </div>
         <div className="pg-stat-card">
           <div className="sa-stat-icon purple"><FiActivity /></div>
@@ -120,6 +183,58 @@ const SuperAdminOverview = () => {
             ₹{(data.totalUserBalance || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
           </div>
           <div className="pg-stat-sub">Across all wallets</div>
+        </div>
+      </div>
+
+      {/* Profit & Loss Breakdown After AeroPay Fees */}
+      <div className="pg-card sa-pnl-card">
+        <div className="pg-card-header">
+          <h4 className="pg-card-title">
+            <span className="pg-card-title-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}><FiDollarSign /></span>
+            Profit & Loss After AeroPay Fees
+          </h4>
+          <span className="sa-sub" style={{ margin: 0 }}>
+            PayIn Cost: 4.2% · PayOut Cost: 3% + ₹7/txn
+          </span>
+        </div>
+        <div className="sa-pnl-grid">
+          <div className="sa-pnl-box">
+            <div className="sa-pnl-label">Today PayIn P&L</div>
+            <div className={`sa-pnl-net ${todayPnl.payinNet >= 0 ? 'profit' : 'loss'}`}>
+              {formatSignedInr(todayPnl.payinNet)}
+            </div>
+            <div className="sa-pnl-rows">
+              <div className="sa-pnl-row"><span>Success Volume</span><strong>₹{todayPnl.payinAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
+              <div className="sa-pnl-row"><span>Merchant Fee</span><strong>₹{todayPnl.payinGrossFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
+              <div className="sa-pnl-row"><span>AeroPay Fee (4.2%)</span><strong style={{ color: '#dc2626' }}>-₹{todayPnl.payinAeroFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
+            </div>
+          </div>
+
+          <div className="sa-pnl-box">
+            <div className="sa-pnl-label">Today PayOut P&L</div>
+            <div className={`sa-pnl-net ${todayPnl.payoutNet >= 0 ? 'profit' : 'loss'}`}>
+              {formatSignedInr(todayPnl.payoutNet)}
+            </div>
+            <div className="sa-pnl-rows">
+              <div className="sa-pnl-row"><span>Success Volume ({todayPnl.payoutCount} txns)</span><strong>₹{todayPnl.payoutAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
+              <div className="sa-pnl-row"><span>Merchant Fee</span><strong>₹{todayPnl.payoutGrossFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
+              <div className="sa-pnl-row"><span>AeroPay Fee (3% + ₹7/txn)</span><strong style={{ color: '#dc2626' }}>-₹{todayPnl.payoutAeroFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
+            </div>
+          </div>
+
+          <div className={`sa-pnl-box ${periodPnl.netProfit >= 0 ? 'profit' : 'loss'}`}>
+            <div className="sa-pnl-label">
+              {daysFilter === 'today' ? 'Today' : daysFilter === 'yesterday' ? 'Yesterday' : daysFilter === 'custom' ? 'Custom Period' : `Last ${daysFilter} Days`} Net P&L
+            </div>
+            <div className={`sa-pnl-net ${periodPnl.netProfit >= 0 ? 'profit' : 'loss'}`}>
+              {formatSignedInr(periodPnl.netProfit)}
+            </div>
+            <div className="sa-pnl-rows">
+              <div className="sa-pnl-row"><span>Merchant Fee Collected</span><strong>₹{periodPnl.grossFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
+              <div className="sa-pnl-row"><span>AeroPay PayIn (4.2%)</span><strong style={{ color: '#dc2626' }}>-₹{periodPnl.payinAeroFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
+              <div className="sa-pnl-row"><span>AeroPay PayOut (3% + ₹7×{periodPnl.payoutCount})</span><strong style={{ color: '#dc2626' }}>-₹{periodPnl.payoutAeroFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
+            </div>
+          </div>
         </div>
       </div>
 
