@@ -36,6 +36,10 @@ const transactionSchema = new mongoose.Schema(
       email: String,
       phone: String,
       upiId: String,
+      accountNumber: String,
+      ifscCode: String,
+      accountName: String,
+      mobile: String,
     },
     description: {
       type: String,

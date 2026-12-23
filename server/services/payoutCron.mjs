@@ -88,7 +88,7 @@ cron.schedule('*/5 * * * *', async () => {
                          await lockedTx.save();
                          availableBalance -= lockedTx.amount; 
                          console.log(`[PayoutQueue] Payout ${lockedTx.transactionId} processing with network error/timeout.`);
-                     } else if (aeroRes.code === 0) {
+                     } else if (Number(aeroRes.code) === 0) {
                          // Success, mark as pending waiting for webhook
                          lockedTx.status = 'pending';
                          lockedTx.description = 'Processed from queue, waiting for upstream callback';
@@ -98,7 +98,25 @@ cron.schedule('*/5 * * * *', async () => {
                          availableBalance -= lockedTx.amount; // deduct locally so we don't over-process in this loop
                          console.log(`[PayoutQueue] Payout ${lockedTx.transactionId} initiated successfully.`);
                      } else {
-                         throw new Error(aeroRes.msg || "Gateway rejected payout");
+                         const rejectMsg = String(aeroRes.msg || 'Gateway rejected payout');
+                         if (aeroRes.hasValidCode && !rejectMsg.toLowerCase().includes('balance') && !rejectMsg.toLowerCase().includes('insufficient')) {
+                             const failedTx = await Transaction.findOneAndUpdate(
+                                 { transactionId: lockedTx.transactionId, status: { $nin: ['completed', 'failed', 'refunded'] } },
+                                 { $set: { status: 'failed', gatewayResponse: aeroRes, description: `Gateway create failure (code ${aeroRes.code}): ${rejectMsg}` } },
+                                 { new: true }
+                             );
+                             if (failedTx) {
+                                 const refundAmount = failedTx.amount + (failedTx.commissionAmount || 0);
+                                 const merchant = await User.findOneAndUpdate(
+                                     { _id: failedTx.merchantId },
+                                     { $inc: { walletBalance: refundAmount, totalWithdrawals: -failedTx.amount } },
+                                     { new: true }
+                                 );
+                                 if (merchant) sendWebhookToMerchant(merchant, failedTx);
+                             }
+                             continue;
+                         }
+                         throw new Error(rejectMsg);
                      }
                  } catch (err) {
                      const errMsg = err.message || "";

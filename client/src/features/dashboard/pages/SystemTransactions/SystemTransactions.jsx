@@ -274,16 +274,179 @@ const SystemTransactions = ({ initialType = 'all' }) => {
         </div>
       </div>
 
-      {/* Full Payload Modal */}
+      {/* Full Payload & Account / AeroPay Response Modal */}
       {selectedTx && (
         <div className="pg-modal-backdrop" onClick={e => e.target === e.currentTarget && setSelectedTx(null)}>
           <div className="pg-modal pg-modal-lg">
             <div className="pg-modal-header">
-              <h3 className="pg-modal-title"><FiDatabase style={{ marginRight: 8 }} /> Transaction Payload</h3>
+              <h3 className="pg-modal-title">
+                <FiDatabase style={{ marginRight: 8 }} />
+                {selectedTx.type === 'withdrawal' ? 'Payout Details & AeroPay Response' : 'Transaction Details & Payload'}
+              </h3>
               <button className="pg-modal-close" onClick={() => setSelectedTx(null)}><FiX /></button>
             </div>
             <div className="pg-modal-body">
-              <pre className="st-payload-pre">{JSON.stringify(selectedTx, null, 2)}</pre>
+              {/* Transaction Overview */}
+              <div className="st-modal-section">
+                <div className="st-modal-section-title">
+                  <span>Transaction Overview</span>
+                  <span className={statusClass(selectedTx.status)}>{selectedTx.status}</span>
+                </div>
+                <div className="st-detail-grid">
+                  <div className="st-detail-item">
+                    <span className="st-detail-label">Order ID</span>
+                    <span className="st-detail-value mono">{selectedTx.transactionId || '—'}</span>
+                  </div>
+                  <div className="st-detail-item">
+                    <span className="st-detail-label">Type</span>
+                    <span className="st-detail-value">
+                      {selectedTx.type === 'withdrawal' ? 'PayOut (Withdraw)' : selectedTx.type === 'payment' ? 'PayIn' : selectedTx.type}
+                    </span>
+                  </div>
+                  <div className="st-detail-item">
+                    <span className="st-detail-label">Amount</span>
+                    <span className="st-detail-value">₹{Number(selectedTx.amount || 0).toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="st-detail-item">
+                    <span className="st-detail-label">Fee / Commission</span>
+                    <span className="st-detail-value">₹{Number(selectedTx.commissionAmount || 0).toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="st-detail-item">
+                    <span className="st-detail-label">Merchant</span>
+                    <span className="st-detail-value">
+                      {selectedTx.merchantId?.name || 'Unknown'}
+                      {selectedTx.merchantId?.email ? ` (${selectedTx.merchantId.email})` : ''}
+                    </span>
+                  </div>
+                  <div className="st-detail-item">
+                    <span className="st-detail-label">UTR / Gateway Order ID</span>
+                    <span className="st-detail-value mono">{selectedTx.gatewayOrderId || '—'}</span>
+                  </div>
+                  <div className="st-detail-item">
+                    <span className="st-detail-label">Date</span>
+                    <span className="st-detail-value">
+                      {selectedTx.createdAt ? new Date(selectedTx.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—'}
+                    </span>
+                  </div>
+                  {selectedTx.description && (
+                    <div className="st-detail-item">
+                      <span className="st-detail-label">Description</span>
+                      <span className="st-detail-value">{selectedTx.description}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Withdraw / Bank Account Details */}
+              <div className="st-modal-section">
+                <div className="st-modal-section-title">
+                  <span>{selectedTx.type === 'withdrawal' ? 'Withdraw Bank Account Details' : 'Customer / Payment Details'}</span>
+                </div>
+                {selectedTx.customerDetails && Object.values(selectedTx.customerDetails).some(Boolean) ? (
+                  <div className="st-detail-grid">
+                    {(selectedTx.type === 'withdrawal' || selectedTx.customerDetails.accountNumber || selectedTx.customerDetails.ifscCode) ? (
+                      <>
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">Account Holder Name</span>
+                          <span className="st-detail-value">{selectedTx.customerDetails.accountName || selectedTx.customerDetails.name || '—'}</span>
+                        </div>
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">Account Number</span>
+                          <span className="st-detail-value mono">{selectedTx.customerDetails.accountNumber || '—'}</span>
+                        </div>
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">IFSC Code</span>
+                          <span className="st-detail-value mono">{selectedTx.customerDetails.ifscCode || '—'}</span>
+                        </div>
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">Mobile</span>
+                          <span className="st-detail-value mono">{selectedTx.customerDetails.mobile || selectedTx.customerDetails.phone || '—'}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">Customer Name</span>
+                          <span className="st-detail-value">{selectedTx.customerDetails.name || '—'}</span>
+                        </div>
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">Email</span>
+                          <span className="st-detail-value">{selectedTx.customerDetails.email || '—'}</span>
+                        </div>
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">Phone / UPI</span>
+                          <span className="st-detail-value">{selectedTx.customerDetails.phone || selectedTx.customerDetails.upiId || '—'}</span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="st-modal-empty">No account details recorded for this transaction.</div>
+                )}
+              </div>
+
+              {/* AeroPay Gateway Response */}
+              <div className="st-modal-section">
+                <div className="st-modal-section-title">
+                  <span>AeroPay Gateway Response</span>
+                  {selectedTx.gatewayResponse?.code !== undefined && (
+                    <span className={`pg-badge ${Number(selectedTx.gatewayResponse.code) === 0 ? 'pg-badge-green' : 'pg-badge-red'}`}>
+                      Code: {String(selectedTx.gatewayResponse.code)}
+                    </span>
+                  )}
+                </div>
+                {selectedTx.gatewayResponse ? (
+                  <>
+                    <div className="st-detail-grid">
+                      {selectedTx.gatewayResponse.msg !== undefined && (
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">Gateway Message</span>
+                          <span className="st-detail-value">{selectedTx.gatewayResponse.msg || '—'}</span>
+                        </div>
+                      )}
+                      {selectedTx.gatewayResponse.message && (
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">Error / Status Message</span>
+                          <span className="st-detail-value">{selectedTx.gatewayResponse.message}</span>
+                        </div>
+                      )}
+                      {selectedTx.gatewayResponse.data?.orderNo && (
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">Gateway OrderNo</span>
+                          <span className="st-detail-value mono">{selectedTx.gatewayResponse.data.orderNo}</span>
+                        </div>
+                      )}
+                      {selectedTx.gatewayResponse.data?.businessNo && (
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">Business / UTR No</span>
+                          <span className="st-detail-value mono">{selectedTx.gatewayResponse.data.businessNo}</span>
+                        </div>
+                      )}
+                      {selectedTx.gatewayResponse.data?.orderState !== undefined && (
+                        <div className="st-detail-item">
+                          <span className="st-detail-label">Order State</span>
+                          <span className="st-detail-value">{String(selectedTx.gatewayResponse.data.orderState)}</span>
+                        </div>
+                      )}
+                    </div>
+                    <pre className="st-payload-pre" style={{ border: 'none', borderTop: '1px solid var(--border-color)', borderRadius: 0 }}>
+                      {JSON.stringify(selectedTx.gatewayResponse, null, 2)}
+                    </pre>
+                  </>
+                ) : (
+                  <div className="st-modal-empty">No AeroPay response recorded yet for this order.</div>
+                )}
+              </div>
+
+              {/* Full Raw Transaction JSON */}
+              <div className="st-modal-section">
+                <div className="st-modal-section-title">
+                  <span>Full Raw Payload</span>
+                </div>
+                <pre className="st-payload-pre" style={{ border: 'none', borderRadius: 0 }}>
+                  {JSON.stringify(selectedTx, null, 2)}
+                </pre>
+              </div>
             </div>
             <div className="pg-modal-footer">
               <button className="pg-btn pg-btn-secondary" onClick={() => setSelectedTx(null)}>Close</button>

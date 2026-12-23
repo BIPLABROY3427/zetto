@@ -23,8 +23,52 @@ export const generateSign = (payload, key = API_KEY) => {
  * Verify incoming webhook signature
  */
 export const verifySignature = (payload, incomingSign) => {
+    if (!payload || typeof payload !== 'object' || !incomingSign || typeof incomingSign !== 'string') {
+        return false;
+    }
     const generatedSign = generateSign(payload, API_KEY);
     return generatedSign.toLowerCase() === incomingSign.toLowerCase();
+};
+
+const isValidAeroJson = (data) =>
+    Boolean(
+        data &&
+        typeof data === 'object' &&
+        !Array.isArray(data) &&
+        data.code !== undefined &&
+        data.code !== null &&
+        data.code !== ''
+    );
+
+const logAeroPayFailure = (endpoint, context, details) => {
+    console.error(`[AeroPay Error] ${endpoint}:`, {
+        ...context,
+        ...details,
+    });
+};
+
+const postAeroPay = async (endpoint, payload, { context = {}, timeout = 20000 } = {}) => {
+    const response = await axios.post(`${API_BASE}${endpoint}`, payload, {
+        timeout,
+        headers: { 'Content-Type': 'application/json' },
+    });
+
+    if (isValidAeroJson(response.data) && Number(response.data.code) !== 0) {
+        logAeroPayFailure(endpoint, context, {
+            httpStatus: response.status,
+            code: response.data.code,
+            msg: response.data.msg,
+            responseData: response.data,
+        });
+    } else if (!isValidAeroJson(response.data)) {
+        logAeroPayFailure(endpoint, context, {
+            httpStatus: response.status,
+            msg: 'Empty or non-JSON response from AeroPay',
+            responseData: response.data,
+        });
+    }
+
+    return response.data;
 };
 
 /**
@@ -44,10 +88,14 @@ export const initiatePayIn = async (orderNo, amount) => {
     payload.sign = generateSign(payload);
 
     try {
-        const response = await axios.post(`${API_BASE}/payIn`, payload);
-        return response.data;
+        return await postAeroPay('/payIn', payload, { context: { orderNo, amount } });
     } catch (error) {
-        console.error("AeroPay PayIn Error:", error.response?.data || error.message);
+        logAeroPayFailure('/payIn', { orderNo, amount }, {
+            httpStatus: error.response?.status,
+            errorCode: error.code,
+            message: error.message,
+            responseData: error.response?.data,
+        });
         throw new Error("Gateway failed to initiate payment");
     }
 };
@@ -56,29 +104,45 @@ export const initiatePayIn = async (orderNo, amount) => {
  * Initiates a Pay-Out (Withdrawal) request to AeroPay
  */
 export const initiatePayOut = async (orderNo, amount, bankDetails) => {
+    const formattedAmount = Number(amount).toFixed(2);
     const payload = {
         merchNo: MERCH_NO,
         orderNo,
-        amount: String(amount),
+        amount: formattedAmount,
         currency: "INR",
-        acctNo: bankDetails.accountNumber,
-        acctName: bankDetails.accountName,
-        acctCode: bankDetails.ifscCode,
-        mobile: bankDetails.mobile || '9999999999',
+        acctNo: String(bankDetails?.accountNumber || '').trim(),
+        acctName: String(bankDetails?.accountName || '').trim(),
+        acctCode: String(bankDetails?.ifscCode || '').trim().toUpperCase(),
+        mobile: String(bankDetails?.mobile || '').trim() || '9999999999',
         notifyUrl: OUR_WEBHOOK_URL_PAYOUT,
     };
 
     payload.sign = generateSign(payload);
 
     try {
-        const response = await axios.post(`${API_BASE}/payOut`, payload);
-        return response.data;
-    } catch (error) {
-        console.error("AeroPay PayOut Error:", error.response?.data || error.message);
-        if (error.response && error.response.data) {
-            return error.response.data;
+        const data = await postAeroPay('/payOut', payload, {
+            context: { orderNo, amount: formattedAmount },
+            timeout: 25000,
+        });
+        // Per AeroPay docs: timeout or empty/non-JSON response must be treated as processing, never failure
+        if (!isValidAeroJson(data)) {
+            return {
+                isNetworkError: true,
+                message: 'Empty or non-JSON gateway response',
+            };
         }
-        return { isNetworkError: true, message: error.message };
+        return { ...data, hasValidCode: true };
+    } catch (error) {
+        logAeroPayFailure('/payOut', { orderNo, amount: formattedAmount }, {
+            httpStatus: error.response?.status,
+            errorCode: error.code,
+            message: error.message,
+            responseData: error.response?.data,
+        });
+        if (error.response && isValidAeroJson(error.response.data)) {
+            return { ...error.response.data, hasValidCode: true };
+        }
+        return { isNetworkError: true, message: error.message || 'Empty or timeout gateway response' };
     }
 };
 
@@ -93,9 +157,14 @@ export const queryUpstreamPayIn = async (orderNo) => {
     payload.sign = generateSign(payload);
 
     try {
-        const response = await axios.post(`${API_BASE}/payIn/query`, payload);
-        return response.data;
+        return await postAeroPay('/payIn/query', payload, { context: { orderNo } });
     } catch (error) {
+        logAeroPayFailure('/payIn/query', { orderNo }, {
+            httpStatus: error.response?.status,
+            errorCode: error.code,
+            message: error.message,
+            responseData: error.response?.data,
+        });
         throw new Error("Failed to query PayIn upstream");
     }
 };
@@ -111,10 +180,15 @@ export const queryUpstreamPayOut = async (orderNo) => {
     payload.sign = generateSign(payload);
 
     try {
-        const response = await axios.post(`${API_BASE}/payOut/query`, payload);
-        return response.data;
+        return await postAeroPay('/payOut/query', payload, { context: { orderNo } });
     } catch (error) {
-        if (error.response && error.response.data) {
+        logAeroPayFailure('/payOut/query', { orderNo }, {
+            httpStatus: error.response?.status,
+            errorCode: error.code,
+            message: error.message,
+            responseData: error.response?.data,
+        });
+        if (error.response && isValidAeroJson(error.response.data)) {
             return error.response.data;
         }
         throw new Error("Failed to query PayOut upstream");
@@ -133,18 +207,17 @@ export const upstreamBalance = async () => {
     payload.sign = generateSign(payload);
 
     try {
-        const response = await axios.post(`${API_BASE}/balance`, payload, {
-            headers: {
-                'Content-Type': 'application/json'
-            }
-        });
-        return response.data;
+        return await postAeroPay('/balance', payload);
     } catch (error) {
+        logAeroPayFailure('/balance', {}, {
+            httpStatus: error.response?.status,
+            errorCode: error.code,
+            message: error.message,
+            responseData: error.response?.data,
+        });
         if (error.response && error.response.data) {
-            console.error("upstreamBalance error response:", error.response.data);
             throw new Error(`Aeropay Error: ${error.response.data.msg || 'Unknown Provider Error'}`);
         } else {
-            console.error("upstreamBalance error:", error.message);
             throw new Error("Failed to query upstream balance");
         }
     }
@@ -161,9 +234,14 @@ export const upstreamUtrCheck = async (utr) => {
     payload.sign = generateSign(payload);
 
     try {
-        const response = await axios.post(`${API_BASE}/utr/check`, payload);
-        return response.data;
+        return await postAeroPay('/utr/check', payload, { context: { utr } });
     } catch (error) {
+        logAeroPayFailure('/utr/check', { utr }, {
+            httpStatus: error.response?.status,
+            errorCode: error.code,
+            message: error.message,
+            responseData: error.response?.data,
+        });
         throw new Error("Failed to check UTR upstream");
     }
 };
@@ -179,9 +257,14 @@ export const upstreamUpiCheck = async (upiId) => {
     payload.sign = generateSign(payload);
 
     try {
-        const response = await axios.post(`${API_BASE}/upi/check`, payload);
-        return response.data;
+        return await postAeroPay('/upi/check', payload, { context: { upiId } });
     } catch (error) {
+        logAeroPayFailure('/upi/check', { upiId }, {
+            httpStatus: error.response?.status,
+            errorCode: error.code,
+            message: error.message,
+            responseData: error.response?.data,
+        });
         throw new Error("Failed to check UPI upstream");
     }
 };
@@ -194,9 +277,14 @@ export const bindUpstreamOrder = async (orderNo, utr) => {
     payload.sign = generateSign(payload);
 
     try {
-        const response = await axios.post(`${API_BASE}/payIn/bind`, payload);
-        return response.data;
+        return await postAeroPay('/payIn/bind', payload, { context: { orderNo, utr } });
     } catch (error) {
+        logAeroPayFailure('/payIn/bind', { orderNo, utr }, {
+            httpStatus: error.response?.status,
+            errorCode: error.code,
+            message: error.message,
+            responseData: error.response?.data,
+        });
         throw new Error("Failed to bind order upstream");
     }
 };
@@ -209,9 +297,18 @@ export const queryBatchUpstream = async (orderNos) => {
     payload.sign = generateSign(payload);
 
     try {
-        const response = await axios.post(`${API_BASE}/payIn/queryBatch`, payload);
-        return response.data;
+        return await postAeroPay('/payIn/queryBatch', payload, {
+            context: { count: Array.isArray(orderNos) ? orderNos.length : 0 },
+        });
     } catch (error) {
+        logAeroPayFailure('/payIn/queryBatch', {
+            count: Array.isArray(orderNos) ? orderNos.length : 0,
+        }, {
+            httpStatus: error.response?.status,
+            errorCode: error.code,
+            message: error.message,
+            responseData: error.response?.data,
+        });
         throw new Error("Failed to batch query upstream");
     }
 };

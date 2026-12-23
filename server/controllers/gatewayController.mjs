@@ -59,10 +59,11 @@ export const sendWebhookToMerchant = async (merchant, transaction) => {
  */
 export const createPaymentIntent = async (req, res) => {
     try {
-        const { amount, customerDetails, description } = req.body;
+        const { amount: rawAmount, customerDetails, description } = req.body;
         const merchant = req.user;
+        const amount = Math.round(Number(rawAmount) * 100) / 100;
 
-        if (!amount || amount < 100) {
+        if (!Number.isFinite(amount) || amount < 100) {
             return res.status(400).json({ success: false, message: 'Minimum amount is 100 INR' });
         }
 
@@ -161,6 +162,7 @@ export const aeroPayInCallback = async (req, res) => {
                 {
                     $set: {
                         status: 'completed',
+                        gatewayResponse: data,
                         ...(businessNo && { gatewayOrderId: String(businessNo) })
                     }
                 },
@@ -225,10 +227,11 @@ export const aeroPayInCallback = async (req, res) => {
  */
 export const createPayoutIntent = async (req, res) => {
     try {
-        const { amount, bankDetails, description } = req.body;
+        const { amount: rawAmount, bankDetails, description } = req.body;
         const merchant = req.user;
+        const amount = Math.round(Number(rawAmount) * 100) / 100;
 
-        if (!amount || amount < 100) {
+        if (!Number.isFinite(amount) || amount < 100) {
             return res.status(400).json({ success: false, message: 'Minimum withdrawal is 100 INR' });
         }
 
@@ -236,8 +239,8 @@ export const createPayoutIntent = async (req, res) => {
             return res.status(403).json({ success: false, message: 'Payout service is disabled for your account. Please contact support.' });
         }
 
-        if (!bankDetails || !bankDetails.accountNumber || !bankDetails.ifscCode) {
-            return res.status(400).json({ success: false, message: 'Complete bank details are required' });
+        if (!bankDetails || !bankDetails.accountNumber || !bankDetails.ifscCode || !bankDetails.accountName) {
+            return res.status(400).json({ success: false, message: 'Complete bank details (accountNumber, ifscCode, accountName) are required' });
         }
 
         // Calculate commission (Percentage + Flat)
@@ -269,6 +272,12 @@ export const createPayoutIntent = async (req, res) => {
 
         // Generate unique order ID
         const orderNo = `POUT_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+        const sanitizedBankDetails = {
+            accountNumber: String(bankDetails.accountNumber || '').trim(),
+            ifscCode: String(bankDetails.ifscCode || '').trim().toUpperCase(),
+            accountName: String(bankDetails.accountName || '').trim(),
+            mobile: String(bankDetails.mobile || '').trim(),
+        };
 
         let newTransaction;
         try {
@@ -279,7 +288,7 @@ export const createPayoutIntent = async (req, res) => {
                 amount: amount,
                 commissionAmount: payoutFee,
                 status: 'pending',
-                customerDetails: bankDetails, // Save bank details here
+                customerDetails: sanitizedBankDetails, // Save bank details here
                 description: description || 'Payout request'
             });
         } catch (txCreateErr) {
@@ -303,18 +312,67 @@ export const createPayoutIntent = async (req, res) => {
             console.log("=== AEROPAY PAYOUT SUCCESS RESPONSE ===", aeroResponse);
 
             if (aeroResponse.isNetworkError) {
+                newTransaction.gatewayResponse = aeroResponse;
                 newTransaction.description = `Processing (Network/Timeout: ${aeroResponse.message})`;
                 await newTransaction.save();
                 return res.status(200).json({ success: true, message: 'Payout processing. Awaiting gateway confirmation.', transactionId: orderNo });
             }
 
-            if (aeroResponse.code === 0) {
+            if (Number(aeroResponse.code) === 0) {
                 newTransaction.gatewayResponse = aeroResponse;
                 await newTransaction.save();
                 return res.status(200).json({ success: true, message: 'Payout initiated successfully', transactionId: orderNo });
-            } else {
-                throw new Error(aeroResponse.msg || "Gateway rejected payout");
             }
+
+            const createErrMsg = String(aeroResponse.msg || 'Gateway rejected payout');
+            if (createErrMsg.toLowerCase().includes('balance') || createErrMsg.toLowerCase().includes('insufficient')) {
+                await Transaction.findOneAndUpdate(
+                    { transactionId: orderNo, status: 'pending' },
+                    { $set: { status: 'queued', gatewayResponse: aeroResponse, description: 'Queued due to insufficient upstream balance' } },
+                    { new: true }
+                );
+
+                return res.status(200).json({
+                    success: true,
+                    message: 'Payout queued due to system limits. It will be processed automatically.',
+                    transactionId: orderNo
+                });
+            }
+
+            // Valid JSON response with code != 0 means a definite create failure per AeroPay docs
+            if (aeroResponse.hasValidCode) {
+                const failedTx = await Transaction.findOneAndUpdate(
+                    { transactionId: orderNo, status: { $nin: ['completed', 'failed', 'refunded', 'queued'] } },
+                    {
+                        $set: {
+                            status: 'failed',
+                            gatewayResponse: aeroResponse,
+                            description: `Gateway create failure (code ${aeroResponse.code}): ${createErrMsg}`,
+                        },
+                    },
+                    { new: true }
+                );
+
+                if (failedTx) {
+                    await User.updateOne(
+                        { _id: merchant._id },
+                        {
+                            $inc: {
+                                walletBalance: totalDeduction,
+                                totalWithdrawals: -Number(amount),
+                            },
+                        }
+                    );
+                }
+
+                return res.status(400).json({
+                    success: false,
+                    message: createErrMsg,
+                    code: aeroResponse.code,
+                });
+            }
+
+            throw new Error(createErrMsg);
         } catch (aeroError) {
             console.log("=== AEROPAY PAYOUT ERROR ===", aeroError.message);
             const errMsg = aeroError.message || "";
@@ -456,8 +514,14 @@ export const aeroPayOutCallback = async (req, res) => {
 
         if (String(orderState) === '1') {
             const updatedTx = await Transaction.findOneAndUpdate(
-                { transactionId: orderNo, status: { $ne: 'completed' } },
-                { $set: { status: 'completed' } },
+                { transactionId: orderNo, status: { $nin: ['completed', 'failed', 'refunded'] } },
+                {
+                    $set: {
+                        status: 'completed',
+                        gatewayResponse: data,
+                        ...(businessNo && { gatewayOrderId: String(businessNo) })
+                    }
+                },
                 { new: true }
             );
 
@@ -470,10 +534,19 @@ export const aeroPayOutCallback = async (req, res) => {
         } else if (['2', '4', '5'].includes(String(orderState))) {
             // Failed (2,4) or Reversed (5) -> Refund amount + fee
             const newStatus = String(orderState) === '5' ? 'refunded' : 'failed';
+            const blockedStatuses = String(orderState) === '5'
+                ? ['failed', 'refunded']
+                : ['completed', 'failed', 'refunded'];
 
             const updatedTx = await Transaction.findOneAndUpdate(
-                { transactionId: orderNo, status: { $nin: ['failed', 'refunded'] } },
-                { $set: { status: newStatus } },
+                { transactionId: orderNo, status: { $nin: blockedStatuses } },
+                {
+                    $set: {
+                        status: newStatus,
+                        gatewayResponse: data,
+                        ...(businessNo && { gatewayOrderId: String(businessNo) })
+                    }
+                },
                 { new: true }
             );
 
@@ -627,10 +700,14 @@ export const queryPayoutOrder = async (req, res) => {
                         }
 
                         return res.status(200).json({ success: true, status: transaction.status, amount: transaction.amount, upstreamData: upstreamStatus });
-                    } else if (newOrderState === '2' || newOrderState === '4') {
+                    } else if (newOrderState === '2' || newOrderState === '4' || newOrderState === '5') {
+                        const nextStatus = newOrderState === '5' ? 'refunded' : 'failed';
+                        const blockedStatuses = newOrderState === '5'
+                            ? ['failed', 'refunded']
+                            : ['completed', 'failed', 'refunded'];
                         const updatedTx = await Transaction.findOneAndUpdate(
-                            { transactionId: orderNo, status: { $nin: ['failed', 'refunded'] } },
-                            { $set: { status: 'failed' } },
+                            { transactionId: orderNo, status: { $nin: blockedStatuses } },
+                            { $set: { status: nextStatus } },
                             { new: true }
                         );
 
@@ -643,7 +720,7 @@ export const queryPayoutOrder = async (req, res) => {
 
                             const merchant = await User.findById(updatedTx.merchantId);
                             if (merchant) sendWebhookToMerchant(merchant, updatedTx);
-                            transaction.status = 'failed';
+                            transaction.status = nextStatus;
                         }
 
                         return res.status(200).json({ success: true, status: transaction.status, amount: transaction.amount, upstreamData: upstreamStatus });

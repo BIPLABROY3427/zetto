@@ -15,6 +15,38 @@ import api from '../../../../services/apiClient';
 import { exportToCsv } from '../../../../utils/exportCsv';
 import './PayoutOrder.css';
 
+const PAYOUT_LAST_ACCOUNT_KEY = 'getway_last_payout_account';
+
+const loadSavedPayoutAccount = () => {
+  try {
+    const raw = localStorage.getItem(PAYOUT_LAST_ACCOUNT_KEY);
+    if (!raw) return { accountNumber: '', ifscCode: '', accountName: '' };
+    const parsed = JSON.parse(raw);
+    return {
+      accountNumber: String(parsed?.accountNumber || ''),
+      ifscCode: String(parsed?.ifscCode || '').toUpperCase(),
+      accountName: String(parsed?.accountName || ''),
+    };
+  } catch {
+    return { accountNumber: '', ifscCode: '', accountName: '' };
+  }
+};
+
+const savePayoutAccount = (details) => {
+  try {
+    localStorage.setItem(
+      PAYOUT_LAST_ACCOUNT_KEY,
+      JSON.stringify({
+        accountNumber: String(details.accountNumber || '').trim(),
+        ifscCode: String(details.ifscCode || '').trim().toUpperCase(),
+        accountName: String(details.accountName || '').trim(),
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+};
+
 const statusClass = (s) => {
   if (s === 'completed' || s === 'success' || s === 'sent') return 'pg-status pg-status-completed';
   if (s === 'pending' || s === 'queued' || s === 'pending_retry') return 'pg-status pg-status-pending';
@@ -102,20 +134,41 @@ const PayoutOrder = () => {
   };
 
   const resetForm = () => {
-    setAmount(''); setAccountNumber(''); setIfscCode('');
-    setAccountName(''); setDescription('');
+    const saved = loadSavedPayoutAccount();
+    setAmount('');
+    setDescription('');
+    setAccountNumber(saved.accountNumber);
+    setIfscCode(saved.ifscCode);
+    setAccountName(saved.accountName);
+  };
+
+  const handleClearSavedAccount = () => {
+    try {
+      localStorage.removeItem(PAYOUT_LAST_ACCOUNT_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    setAccountNumber('');
+    setIfscCode('');
+    setAccountName('');
   };
 
   const handleCreatePayout = async (e) => {
     e.preventDefault();
     if (!amount || Number(amount) < 100) return toast.error('Minimum amount is ₹100');
     if (!accountNumber || !ifscCode || !accountName) return toast.error('Please fill all bank details');
+    const cleanedDetails = {
+      accountNumber: accountNumber.trim(),
+      ifscCode: ifscCode.trim().toUpperCase(),
+      accountName: accountName.trim(),
+    };
+    savePayoutAccount(cleanedDetails);
     try {
       setCreating(true);
       const res = await api.post('/v1/gateway/payout', {
         amount: Number(amount),
         description: description || 'Manual Payout Request',
-        bankDetails: { accountNumber, ifscCode, accountName }
+        bankDetails: cleanedDetails
       });
       if (res.data.success) {
         toast.success('Payout request submitted!');
@@ -279,7 +332,26 @@ const PayoutOrder = () => {
                   </div>
                 </div>
                 <div className="pg-form-row">
-                  <label className="pg-label"><span className="pg-label-req">*</span> Account Holder Name</label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label className="pg-label"><span className="pg-label-req">*</span> Account Holder Name</label>
+                    {(accountNumber || ifscCode || accountName) && (
+                      <button
+                        type="button"
+                        onClick={handleClearSavedAccount}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--primary)',
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          padding: 0,
+                        }}
+                      >
+                        Clear Saved Account
+                      </button>
+                    )}
+                  </div>
                   <input type="text" required className="pg-field"
                     placeholder="e.g. John Doe" value={accountName} onChange={e => setAccountName(e.target.value)} />
                 </div>
