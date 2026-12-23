@@ -1,5 +1,15 @@
+import http from 'http';
+import https from 'https';
 import axios from 'axios';
 import crypto from 'crypto';
+
+// Force IPv4 for all outbound AeroPay requests (prevents IPv6 causing AeroPay code 2045 "IP error")
+const aeroHttpClient = axios.create({
+    httpAgent: new http.Agent({ keepAlive: true, family: 4, maxSockets: 32 }),
+    httpsAgent: new https.Agent({ keepAlive: true, family: 4, maxSockets: 32 }),
+    family: 4,
+    headers: { 'Content-Type': 'application/json' },
+});
 
 const API_BASE = process.env.AEROPAY_API_BASE;
 const API_KEY = process.env.AEROPAY_API_KEY;
@@ -48,8 +58,9 @@ const logAeroPayFailure = (endpoint, context, details) => {
 };
 
 const postAeroPay = async (endpoint, payload, { context = {}, timeout = 20000 } = {}) => {
-    const response = await axios.post(`${API_BASE}${endpoint}`, payload, {
+    const response = await aeroHttpClient.post(`${API_BASE}${endpoint}`, payload, {
         timeout,
+        family: 4,
         headers: { 'Content-Type': 'application/json' },
     });
 
