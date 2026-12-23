@@ -596,6 +596,40 @@ export const syncTransactionStatus = async (req, res) => {
       actualAmount = upstreamStatus.data?.amount;
     }
 
+    if (
+      transaction.type === 'withdrawal' &&
+      upstreamStatus &&
+      String(upstreamStatus.code) === '500' &&
+      upstreamStatus.msg?.includes('OrderNo not exist')
+    ) {
+      const updatedTx = await Transaction.findOneAndUpdate(
+        { _id: transaction._id, status: 'pending' },
+        {
+          $set: {
+            status: 'failed',
+            gatewayResponse: upstreamStatus,
+            description: 'Confirmed non-existent on AeroPay during sync',
+          },
+        },
+        { new: true }
+      );
+
+      if (updatedTx) {
+        const refundAmount = updatedTx.amount + (updatedTx.commissionAmount || 0);
+        await User.findOneAndUpdate(
+          { _id: updatedTx.merchantId },
+          { $inc: { walletBalance: refundAmount, totalWithdrawals: -updatedTx.amount } }
+        );
+        const merchant = await User.findById(updatedTx.merchantId);
+        if (merchant) sendWebhookToMerchant(merchant, updatedTx);
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: 'Order does not exist on AeroPay. Marked failed and refunded.',
+      });
+    }
+
     if (!upstreamStatus || !upstreamStatus.data) {
       return res.status(400).json({ success: false, message: 'Failed to fetch status from upstream' });
     }
@@ -755,7 +789,7 @@ export const getKLineData = async (req, res) => {
 };
 
 /**
- * @desc    Cancel a queued/pending payout and refund the merchant
+ * @desc    Cancel a queued payout (not yet sent to AeroPay) and refund the merchant
  * @route   POST /api/admin/transactions/:id/cancel-payout
  * @access  Private (Requires Token & Admin/Superadmin Role)
  */
@@ -763,14 +797,22 @@ export const cancelPayoutQueue = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Atomically lock the transaction to prevent double-cancel race condition
+    // AeroPay payouts cannot be cancelled once created upstream.
+    // Atomically lock ONLY 'queued' withdrawals that were never sent to AeroPay.
     const transaction = await Transaction.findOneAndUpdate(
-      { _id: id, type: 'withdrawal', status: { $in: ['pending', 'queued'] } },
-      { $set: { status: 'failed', description: 'Cancelled by Admin' } },
+      { _id: id, type: 'withdrawal', status: 'queued' },
+      { $set: { status: 'failed', description: 'Queued payout cancelled by Admin' } },
       { new: true }
     ).populate('merchantId', 'name email callbackUrl webhookSecret');
 
     if (!transaction) {
+      const existing = await Transaction.findById(id).select('type status').lean();
+      if (existing && existing.type === 'withdrawal' && existing.status !== 'queued') {
+        return res.status(400).json({
+          success: false,
+          message: 'Only queued payouts can be cancelled. Once a payout order is created on AeroPay, it cannot be cancelled.',
+        });
+      }
       return res.status(404).json({ success: false, message: 'Transaction not found or is not in a cancellable state.' });
     }
 

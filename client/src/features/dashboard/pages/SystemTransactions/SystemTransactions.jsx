@@ -251,8 +251,8 @@ const SystemTransactions = ({ initialType = 'all' }) => {
                     <td className="st-date">{new Date(tx.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
                     <td>
                         <div className="st-actions">
-                        {tx.type === 'withdrawal' && (tx.status === 'pending' || tx.status === 'queued') && (
-                          <button className="pg-btn pg-btn-secondary pg-btn-sm" style={{color: '#ef4444', borderColor: '#ef444433'}} onClick={() => handleCancelPayoutQueue(tx)} title="Cancel Payout"><FiX /></button>
+                        {tx.type === 'withdrawal' && tx.status === 'queued' && (
+                          <button className="pg-btn pg-btn-secondary pg-btn-sm" style={{color: '#ef4444', borderColor: '#ef444433'}} onClick={() => handleCancelPayoutQueue(tx)} title="Cancel Queued Payout"><FiX /></button>
                         )}
                         {tx.status === 'pending' && (
                           <button className="pg-btn pg-btn-secondary pg-btn-sm" onClick={() => handleSyncTransaction(tx._id)} title="Sync Status"><FiRefreshCw /></button>
