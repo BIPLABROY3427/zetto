@@ -16,9 +16,11 @@ const SuperAdminOverview = () => {
 
   const [analytics, setAnalytics] = useState({ topMerchants: [], allMerchantsStats: [] });
 
+  // eslint-disable-next-line react-hooks/immutability
   useEffect(() => { fetchSystemHealth(); }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/immutability
     if (daysFilter !== 'custom' || (customDates.startDate && customDates.endDate)) fetchAnalytics();
   }, [daysFilter, customDates.startDate, customDates.endDate]);
 
@@ -27,7 +29,7 @@ const SuperAdminOverview = () => {
       setLoading(true);
       const res = await api.get('/v1/gateway/system/health');
       setData(res.data);
-    } catch { }
+    } catch { /* empty */ }
     finally { setLoading(false); }
   };
 
@@ -39,13 +41,13 @@ const SuperAdminOverview = () => {
         url = `/dashboard/admin/analytics?startDate=${customDates.startDate}&endDate=${customDates.endDate}`;
       const res = await api.get(url);
       if (res.data.success) setAnalytics({ topMerchants: res.data.topMerchants, allMerchantsStats: res.data.allMerchantsStats });
-    } catch { }
+    } catch { /* empty */ }
     finally { setLoading(false); }
   };
 
   const AEROPAY_PAYIN_FEE_RATE = 0.042; // 4.2%
   const AEROPAY_PAYOUT_FEE_RATE = 0.03; // 3%
-  const AEROPAY_PAYOUT_FLAT_FEE = 7; // ₹7 per completed payout
+  const AEROPAY_PAYOUT_FLAT_FEE = 6; // ₹6 per completed payout
 
   const computeMetricsPnl = (m) => {
     const payinAmount = Number(m?.payins?.amount || 0);
@@ -194,7 +196,7 @@ const SuperAdminOverview = () => {
             Profit & Loss After AeroPay Fees
           </h4>
           <span className="sa-sub" style={{ margin: 0 }}>
-            PayIn Cost: 4.2% · PayOut Cost: 3% + ₹7/txn
+            PayIn Cost: 4.2% · PayOut Cost: 3% + ₹6/txn
           </span>
         </div>
         <div className="sa-pnl-grid">
@@ -218,7 +220,7 @@ const SuperAdminOverview = () => {
             <div className="sa-pnl-rows">
               <div className="sa-pnl-row"><span>Success Volume ({todayPnl.payoutCount} txns)</span><strong>₹{todayPnl.payoutAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
               <div className="sa-pnl-row"><span>Merchant Fee</span><strong>₹{todayPnl.payoutGrossFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
-              <div className="sa-pnl-row"><span>AeroPay Fee (3% + ₹7/txn)</span><strong style={{ color: '#dc2626' }}>-₹{todayPnl.payoutAeroFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
+              <div className="sa-pnl-row"><span>AeroPay Fee (3% + ₹6/txn)</span><strong style={{ color: '#dc2626' }}>-₹{todayPnl.payoutAeroFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
             </div>
           </div>
 
@@ -232,7 +234,7 @@ const SuperAdminOverview = () => {
             <div className="sa-pnl-rows">
               <div className="sa-pnl-row"><span>Merchant Fee Collected</span><strong>₹{periodPnl.grossFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
               <div className="sa-pnl-row"><span>AeroPay PayIn (4.2%)</span><strong style={{ color: '#dc2626' }}>-₹{periodPnl.payinAeroFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
-              <div className="sa-pnl-row"><span>AeroPay PayOut (3% + ₹7×{periodPnl.payoutCount})</span><strong style={{ color: '#dc2626' }}>-₹{periodPnl.payoutAeroFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
+              <div className="sa-pnl-row"><span>AeroPay PayOut (3% + ₹6×{periodPnl.payoutCount})</span><strong style={{ color: '#dc2626' }}>-₹{periodPnl.payoutAeroFee.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
             </div>
           </div>
         </div>
