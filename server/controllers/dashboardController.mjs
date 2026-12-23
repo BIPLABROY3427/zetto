@@ -600,11 +600,22 @@ export const syncTransactionStatus = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Failed to fetch status from upstream' });
     }
 
-    // Process based on new order state (1: Success, 2/4: Failed)
+    // Process based on new order state (1: Success, 2/4: Failed, 5: Reversed)
+    const businessNo = upstreamStatus.data?.businessNo;
     if (newOrderState === '1') {
+      const allowedStatusFilter = transaction.type === 'withdrawal'
+        ? { $nin: ['completed', 'failed', 'refunded'] }
+        : { $ne: 'completed' };
+
       const updatedTx = await Transaction.findOneAndUpdate(
-        { _id: transaction._id, status: { $ne: 'completed' } },
-        { $set: { status: 'completed', gatewayResponse: upstreamStatus } },
+        { _id: transaction._id, status: allowedStatusFilter },
+        {
+          $set: {
+            status: 'completed',
+            gatewayResponse: upstreamStatus,
+            ...(businessNo && { gatewayOrderId: String(businessNo) }),
+          },
+        },
         { new: true }
       );
 
@@ -622,10 +633,21 @@ export const syncTransactionStatus = async (req, res) => {
       }
 
       return res.status(200).json({ success: true, message: 'Transaction marked as completed and wallet updated.' });
-    } else if (newOrderState === '2' || newOrderState === '4') {
+    } else if (newOrderState === '2' || newOrderState === '4' || newOrderState === '5') {
+      const nextStatus = newOrderState === '5' ? 'refunded' : 'failed';
+      const blockedStatuses = newOrderState === '5'
+        ? ['failed', 'refunded']
+        : ['completed', 'failed', 'refunded'];
+
       const updatedTx = await Transaction.findOneAndUpdate(
-        { _id: transaction._id, status: { $nin: ['completed', 'failed', 'refunded'] } },
-        { $set: { status: 'failed', gatewayResponse: upstreamStatus } },
+        { _id: transaction._id, status: { $nin: blockedStatuses } },
+        {
+          $set: {
+            status: nextStatus,
+            gatewayResponse: upstreamStatus,
+            ...(businessNo && { gatewayOrderId: String(businessNo) }),
+          },
+        },
         { new: true }
       );
 
@@ -642,7 +664,10 @@ export const syncTransactionStatus = async (req, res) => {
         if (merchant) sendWebhookToMerchant(merchant, updatedTx);
       }
 
-      return res.status(200).json({ success: true, message: 'Transaction marked as failed.' });
+      return res.status(200).json({
+        success: true,
+        message: nextStatus === 'refunded' ? 'Transaction marked as refunded.' : 'Transaction marked as failed.',
+      });
     }
 
     return res.status(200).json({ success: true, message: 'Transaction is still pending on upstream.' });

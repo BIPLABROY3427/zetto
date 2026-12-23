@@ -20,30 +20,60 @@ cron.schedule('*/5 * * * *', async () => {
             try {
                 const upstreamCheck = await queryUpstreamPayOut(staleTx.transactionId);
                 const orderState = String(upstreamCheck?.data?.orderState || '');
+                const businessNo = upstreamCheck?.data?.businessNo;
                 if (orderState === '1') {
-                    staleTx.status = 'completed';
-                    staleTx.description = 'Completed upstream verified during recovery';
-                    await staleTx.save();
-                } else if (orderState === '2' || orderState === '4' || orderState === '5') {
-                    // Upstream failed, safe to refund
-                    staleTx.status = orderState === '5' ? 'refunded' : 'failed';
-                    staleTx.description = 'Failed upstream verified during recovery';
-                    await staleTx.save();
-                    const refundAmount = staleTx.amount + (staleTx.commissionAmount || 0);
-                    await User.findOneAndUpdate(
-                        { _id: staleTx.merchantId },
-                        { $inc: { walletBalance: refundAmount, totalWithdrawals: -staleTx.amount } }
+                    const updatedStale = await Transaction.findOneAndUpdate(
+                        { _id: staleTx._id, status: 'processing' },
+                        {
+                            $set: {
+                                status: 'completed',
+                                gatewayResponse: upstreamCheck,
+                                description: 'Completed upstream verified during recovery',
+                                ...(businessNo && { gatewayOrderId: String(businessNo) }),
+                            },
+                        },
+                        { new: true }
                     );
+                    if (updatedStale) {
+                        const merchant = await User.findById(updatedStale.merchantId);
+                        if (merchant) sendWebhookToMerchant(merchant, updatedStale);
+                    }
+                } else if (orderState === '2' || orderState === '4' || orderState === '5') {
+                    // Upstream failed/reversed — atomically claim 'processing' status before refunding
+                    const nextStatus = orderState === '5' ? 'refunded' : 'failed';
+                    const updatedStale = await Transaction.findOneAndUpdate(
+                        { _id: staleTx._id, status: 'processing' },
+                        {
+                            $set: {
+                                status: nextStatus,
+                                gatewayResponse: upstreamCheck,
+                                description: 'Failed upstream verified during recovery',
+                                ...(businessNo && { gatewayOrderId: String(businessNo) }),
+                            },
+                        },
+                        { new: true }
+                    );
+                    if (updatedStale) {
+                        const refundAmount = updatedStale.amount + (updatedStale.commissionAmount || 0);
+                        const merchant = await User.findOneAndUpdate(
+                            { _id: updatedStale.merchantId },
+                            { $inc: { walletBalance: refundAmount, totalWithdrawals: -updatedStale.amount } },
+                            { new: true }
+                        );
+                        if (merchant) sendWebhookToMerchant(merchant, updatedStale);
+                    }
                 } else if (String(upstreamCheck?.code) === '500' && upstreamCheck?.msg?.includes('OrderNo not exist')) {
-                    // Truly never submitted upstream, return to queue
-                    staleTx.status = 'queued';
-                    staleTx.description = 'Re-queued after server restart verification';
-                    await staleTx.save();
+                    // Truly never submitted upstream, return to queue atomically
+                    await Transaction.findOneAndUpdate(
+                        { _id: staleTx._id, status: 'processing' },
+                        { $set: { status: 'queued', description: 'Re-queued after server restart verification' } }
+                    );
                 } else {
                     // Pending upstream
-                    staleTx.status = 'pending';
-                    staleTx.description = 'Pending upstream callback';
-                    await staleTx.save();
+                    await Transaction.findOneAndUpdate(
+                        { _id: staleTx._id, status: 'processing' },
+                        { $set: { status: 'pending', description: 'Pending upstream callback' } }
+                    );
                 }
             } catch (recoveryErr) {
                 console.error(`[PayoutQueue Recovery] Error verifying ${staleTx.transactionId}:`, recoveryErr.message);

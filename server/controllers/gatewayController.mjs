@@ -76,7 +76,7 @@ export const createPaymentIntent = async (req, res) => {
 
         // Calculate commission (Percentage + Flat)
         const payinSettings = merchant.commission?.payin || { percent: 10, flat: 0 };
-        const commissionAmount = (amount * (payinSettings.percent / 100)) + payinSettings.flat;
+        const commissionAmount = Math.round(((amount * (payinSettings.percent / 100)) + payinSettings.flat) * 100) / 100;
         const netAmount = amount - commissionAmount;
 
         // Create pending transaction
@@ -245,8 +245,8 @@ export const createPayoutIntent = async (req, res) => {
 
         // Calculate commission (Percentage + Flat)
         const payoutSettings = merchant.commission?.payout || { percent: 3, flat: 10 };
-        const payoutFee = (Number(amount) * (payoutSettings.percent / 100)) + payoutSettings.flat;
-        const totalDeduction = Number(amount) + payoutFee;
+        const payoutFee = Math.round(((amount * (payoutSettings.percent / 100)) + payoutSettings.flat) * 100) / 100;
+        const totalDeduction = Math.round((amount + payoutFee) * 100) / 100;
 
         // Check frozen amount (Available Balance Check)
         const frozenAmt = merchant.frozenAmount || 0;
@@ -662,8 +662,8 @@ export const queryPayoutOrder = async (req, res) => {
 
                 if (upstreamStatus && String(upstreamStatus.code) === '500' && upstreamStatus.msg && upstreamStatus.msg.includes("OrderNo not exist")) {
                     const updatedTx = await Transaction.findOneAndUpdate(
-                        { transactionId: orderNo, status: { $nin: ['failed', 'refunded'] } },
-                        { $set: { status: 'failed' } },
+                        { transactionId: orderNo, status: { $nin: ['completed', 'failed', 'refunded'] } },
+                        { $set: { status: 'failed', gatewayResponse: upstreamStatus } },
                         { new: true }
                     );
 
@@ -685,11 +685,18 @@ export const queryPayoutOrder = async (req, res) => {
 
                 if (upstreamStatus && upstreamStatus.data) {
                     const newOrderState = String(upstreamStatus.data.orderState);
+                    const businessNo = upstreamStatus.data?.businessNo;
 
                     if (newOrderState === '1') {
                         const updatedTx = await Transaction.findOneAndUpdate(
-                            { transactionId: orderNo, status: { $ne: 'completed' } },
-                            { $set: { status: 'completed' } },
+                            { transactionId: orderNo, status: { $nin: ['completed', 'failed', 'refunded'] } },
+                            {
+                                $set: {
+                                    status: 'completed',
+                                    gatewayResponse: upstreamStatus,
+                                    ...(businessNo && { gatewayOrderId: String(businessNo) }),
+                                },
+                            },
                             { new: true }
                         );
 
@@ -707,7 +714,13 @@ export const queryPayoutOrder = async (req, res) => {
                             : ['completed', 'failed', 'refunded'];
                         const updatedTx = await Transaction.findOneAndUpdate(
                             { transactionId: orderNo, status: { $nin: blockedStatuses } },
-                            { $set: { status: nextStatus } },
+                            {
+                                $set: {
+                                    status: nextStatus,
+                                    gatewayResponse: upstreamStatus,
+                                    ...(businessNo && { gatewayOrderId: String(businessNo) }),
+                                },
+                            },
                             { new: true }
                         );
 
