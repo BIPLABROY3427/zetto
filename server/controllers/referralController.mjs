@@ -6,6 +6,16 @@ import User from '../models/User.mjs';
 import { logActivity } from '../services/activityLogger.mjs';
 import { ensureUserReferralCode } from '../services/referralService.mjs';
 
+const maskEmail = (email) => {
+  const raw = String(email || '').trim();
+  const atIdx = raw.indexOf('@');
+  if (atIdx <= 0) return '***';
+  const local = raw.slice(0, atIdx);
+  const domain = raw.slice(atIdx);
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}***${domain}`;
+};
+
 const fetchSuperadminReferralStats = async () => {
   const [platformTotals, topReferrers, recentPlatformDocs] = await Promise.all([
     ReferralEarning.aggregate([
@@ -172,7 +182,8 @@ export const getMyReferrals = async (req, res) => {
       return {
         _id: u._id,
         name: u.name,
-        email: u.email,
+        email: maskEmail(u.email),
+        rawEmail: u.email,
         isActive: u.isActive !== false,
         createdAt: u.createdAt,
         totalPayinVolume,
@@ -195,13 +206,15 @@ export const getMyReferrals = async (req, res) => {
     }));
 
     const searchLower = String(search || '').trim().toLowerCase();
-    const filteredList = searchLower
+    const filteredList = (searchLower
       ? rankedList.filter(
           (item) =>
             String(item.name || '').toLowerCase().includes(searchLower) ||
+            String(item.rawEmail || '').toLowerCase().includes(searchLower) ||
             String(item.email || '').toLowerCase().includes(searchLower)
         )
-      : [...rankedList];
+      : [...rankedList]
+    ).map(({ rawEmail: _rawEmail, ...safeItem }) => safeItem);
 
     if (rankBy === 'commission') {
       filteredList.sort((a, b) => b.commissionEarned - a.commissionEarned);
@@ -226,14 +239,22 @@ export const getMyReferrals = async (req, res) => {
         totalReferredPayinVolume,
         totalReferredPayinCount,
         totalCommissionEarned: Math.round(totalCommissionEarned * 100) / 100,
-        topPayinUser: rankedList[0] || null,
+        topPayinUser: rankedList[0]
+          ? {
+              _id: rankedList[0]._id,
+              name: rankedList[0].name,
+              email: rankedList[0].email,
+              totalPayinVolume: rankedList[0].totalPayinVolume,
+              commissionEarned: rankedList[0].commissionEarned,
+            }
+          : null,
       },
       referredUsers: filteredList,
       recentEarnings: recentEarnings.map((entry) => ({
         _id: entry._id,
         transactionId: entry.transactionId,
         referredUserName: entry.referredUserId?.name || 'User',
-        referredUserEmail: entry.referredUserId?.email || '',
+        referredUserEmail: maskEmail(entry.referredUserId?.email),
         payinAmount: entry.payinAmount,
         commissionPercent: entry.commissionPercent,
         commissionAmount: entry.commissionAmount,

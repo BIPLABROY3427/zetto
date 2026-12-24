@@ -19,6 +19,16 @@ import './ReferAndEarn.css';
 const formatInr = (val) =>
   Number(val || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
+const maskEmail = (email) => {
+  const raw = String(email || '').trim();
+  const atIdx = raw.indexOf('@');
+  if (atIdx <= 0) return '***';
+  const local = raw.slice(0, atIdx);
+  const domain = raw.slice(atIdx);
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}***${domain}`;
+};
+
 const rankBadgeClass = (rank) => {
   if (rank === 1) return 'rf-rank-pill top1';
   if (rank === 2) return 'rf-rank-pill top2';
@@ -258,7 +268,7 @@ const ReferAndEarn = () => {
                     </td>
                     <td>
                       <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{refUser.name}</div>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{refUser.email}</div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{maskEmail(refUser.email)}</div>
                     </td>
                     <td>
                       <span className={`pg-status ${refUser.isActive ? 'pg-status-completed' : 'pg-status-failed'}`}>
@@ -325,7 +335,7 @@ const ReferAndEarn = () => {
                     </td>
                     <td>
                       <div style={{ fontWeight: 600 }}>{item.referredUserName}</div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{item.referredUserEmail}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{maskEmail(item.referredUserEmail)}</div>
                     </td>
                     <td style={{ fontWeight: 600 }}>₹{formatInr(item.payinAmount)}</td>
                     <td><span className="pg-badge pg-badge-blue">{item.commissionPercent}%</span></td>
