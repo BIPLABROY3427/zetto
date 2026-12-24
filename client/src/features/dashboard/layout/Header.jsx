@@ -1,20 +1,50 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FiActivity, FiBell, FiChevronDown, FiLogOut, FiMenu, FiMessageSquare, FiSearch, FiSettings } from 'react-icons/fi';
+import { FiActivity, FiBell, FiChevronDown, FiLogOut, FiMessageSquare, FiSearch, FiSettings, FiX } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import apiClient from '../../../services/apiClient';
 import './Header.css';
 
-const Header = ({ toggleSidebarMobile, toggleSidebarDesktop }) => {
+const MOBILE_MENU_SEEN_KEY = 'getway_mobile_menu_seen';
+
+const Header = ({ isSidebarOpen = false, toggleSidebarMobile, toggleSidebarDesktop }) => {
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
   const [isNotifDropdownOpen, setIsNotifDropdownOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [showMenuFocus, setShowMenuFocus] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth <= 1024 && localStorage.getItem(MOBILE_MENU_SEEN_KEY) !== '1';
+  });
 
+  const menuBtnRef = useRef(null);
   const profileRef = useRef(null);
   const notifRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuth();
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const isMobile = window.innerWidth <= 1024;
+    const onDashboardHome = location.pathname === '/dashboard';
+    const seen = localStorage.getItem(MOBILE_MENU_SEEN_KEY) === '1';
+
+    if (isMobile && onDashboardHome && !seen && !isSidebarOpen) {
+      setShowMenuFocus(true);
+      menuBtnRef.current?.focus({ preventScroll: true });
+    } else if (!isMobile || isSidebarOpen) {
+      setShowMenuFocus(false);
+    }
+  }, [location.pathname, isSidebarOpen]);
+
+  const dismissMenuFocus = () => {
+    setShowMenuFocus(false);
+    try {
+      localStorage.setItem(MOBILE_MENU_SEEN_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   // Close dropdowns if clicked outside
   useEffect(() => {
@@ -79,12 +109,44 @@ const Header = ({ toggleSidebarMobile, toggleSidebarDesktop }) => {
   return (
     <header className="top-navbar">
       <div className="nav-left">
-        <button className="nav-toggle-btn" onClick={() => {
-          if (window.innerWidth <= 1024) toggleSidebarMobile();
-          else toggleSidebarDesktop();
-        }}>
-          <FiMenu size={22} />
-        </button>
+        <div className="nav-menu-anchor">
+          <button
+            ref={menuBtnRef}
+            type="button"
+            className={`nav-toggle-btn ${isSidebarOpen ? 'is-open' : ''} ${showMenuFocus ? 'mobile-focus-active' : ''}`}
+            aria-label={isSidebarOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={isSidebarOpen}
+            onClick={() => {
+              if (window.innerWidth <= 1024) {
+                dismissMenuFocus();
+                toggleSidebarMobile();
+              } else {
+                toggleSidebarDesktop();
+              }
+            }}
+          >
+            <span className="nav-hamburger" aria-hidden="true">
+              <span className="nav-hamburger-line line-1" />
+              <span className="nav-hamburger-line line-2" />
+              <span className="nav-hamburger-line line-3" />
+            </span>
+          </button>
+
+          {showMenuFocus && (
+            <div className="mobile-menu-focus-hint" role="status">
+              <span className="mobile-menu-focus-arrow" aria-hidden="true" />
+              <span>Tap <strong>Menu</strong> to explore all options</span>
+              <button
+                type="button"
+                className="mobile-menu-hint-close"
+                onClick={dismissMenuFocus}
+                aria-label="Dismiss hint"
+              >
+                <FiX size={13} />
+              </button>
+            </div>
+          )}
+        </div>
         {getBreadcrumbs()}
       </div>
 

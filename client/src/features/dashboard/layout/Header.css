@@ -26,6 +26,13 @@
   min-width: 0;
 }
 
+.nav-menu-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .nav-toggle-btn {
   background: none;
   border: none;
@@ -34,16 +41,192 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  transition: background 0.15s, color 0.15s;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  position: relative;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.18s ease, box-shadow 0.2s ease;
   flex-shrink: 0;
 }
 
 .nav-toggle-btn:hover {
   background: #f4f7fe;
   color: var(--primary);
+}
+
+.nav-toggle-btn:active {
+  transform: scale(0.93);
+}
+
+/* Animated 3-line hamburger icon */
+.nav-hamburger {
+  width: 20px;
+  height: 14px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.nav-hamburger-line {
+  display: block;
+  width: 100%;
+  height: 2.2px;
+  border-radius: 999px;
+  background: currentColor;
+  transform-origin: center;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, width 0.22s ease;
+}
+
+.nav-toggle-btn.is-open .line-1 {
+  transform: translateY(5.9px) rotate(45deg);
+}
+
+.nav-toggle-btn.is-open .line-2 {
+  opacity: 0;
+  transform: scaleX(0.3);
+}
+
+.nav-toggle-btn.is-open .line-3 {
+  transform: translateY(-5.9px) rotate(-45deg);
+}
+
+.mobile-menu-focus-hint {
+  display: none;
+}
+
+/* Mobile animated menu button + first-time dashboard focus */
+@media (max-width: 1024px) {
+  .nav-toggle-btn {
+    background: #eef2ff;
+    color: #4f46e5;
+    border: 1px solid #c7d2fe;
+    animation: mobileMenuBreath 2.6s ease-in-out infinite;
+  }
+
+  .nav-toggle-btn .line-2 {
+    width: 75%;
+  }
+
+  .nav-toggle-btn.is-open .line-2 {
+    width: 100%;
+  }
+
+  .nav-toggle-btn.mobile-focus-active {
+    background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+    color: #ffffff;
+    border-color: #4338ca;
+    outline: none;
+    box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.24), 0 8px 18px rgba(79, 70, 229, 0.32);
+    animation: mobileMenuFocusPulse 1.35s ease-in-out infinite;
+  }
+
+  .nav-toggle-btn.mobile-focus-active::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+    border-radius: 14px;
+    border: 2px solid rgba(79, 70, 229, 0.55);
+    animation: mobileMenuRipple 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    pointer-events: none;
+  }
+
+  .mobile-menu-focus-hint {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    z-index: 120;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: #0f172a;
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 500;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.28);
+    animation: mobileHintSlideIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) both, mobileHintFloat 2s ease-in-out 0.4s infinite;
+  }
+
+  .mobile-menu-focus-arrow {
+    position: absolute;
+    top: -5px;
+    left: 14px;
+    width: 10px;
+    height: 10px;
+    background: #0f172a;
+    transform: rotate(45deg);
+  }
+
+  .mobile-menu-hint-close {
+    border: none;
+    background: rgba(255, 255, 255, 0.14);
+    color: #e2e8f0;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+  }
+}
+
+@keyframes mobileMenuBreath {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 2px 8px rgba(79, 70, 229, 0.12);
+  }
+  50% {
+    transform: scale(1.04);
+    box-shadow: 0 4px 12px rgba(79, 70, 229, 0.22);
+  }
+}
+
+@keyframes mobileMenuFocusPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.24), 0 8px 18px rgba(79, 70, 229, 0.32);
+  }
+  50% {
+    transform: scale(1.09);
+    box-shadow: 0 0 0 7px rgba(79, 70, 229, 0.18), 0 10px 24px rgba(79, 70, 229, 0.42);
+  }
+}
+
+@keyframes mobileMenuRipple {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes mobileHintSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mobileHintFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(3px);
+  }
 }
 
 .breadcrumbs {

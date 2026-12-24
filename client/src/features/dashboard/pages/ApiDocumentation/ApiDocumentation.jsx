@@ -1,5 +1,9 @@
 import { useState } from 'react';
-import { FiBox, FiCheck, FiCode, FiCopy } from 'react-icons/fi';
+import { FiCheck, FiCode, FiCopy } from 'react-icons/fi';
+import MobileActionGuideBanner, {
+  API_DOCS_GUIDE_SEEN_KEY,
+  useMobileGuide,
+} from '../../../../components/ui/MobileActionGuide/MobileActionGuide';
 import { useAuth } from '../../../../context/AuthContext';
 import './ApiDocumentation.css';
 
@@ -316,6 +320,7 @@ const ApiDocumentation = () => {
   const [copiedText, setCopiedText] = useState(null);
   const [activeTab, setActiveTab] = useState('auth');
   const { user } = useAuth();
+  const { showGuide, dismissGuide } = useMobileGuide(API_DOCS_GUIDE_SEEN_KEY);
   const merchantApiKey = 'YOUR_API_KEY_HERE';
 
   const handleCopy = (text, id) => {
@@ -371,10 +376,38 @@ const ApiDocumentation = () => {
         <p style={{ color: '#64748b', marginTop: '8px' }}>Integrate zetto.store into your application with our powerful REST APIs.</p>
       </div>
 
+      <div style={{ marginBottom: showGuide ? '20px' : '0' }}>
+        <MobileActionGuideBanner
+          show={showGuide}
+          badge="Developer Guide"
+          title="Integrate Your Payment & Payout API"
+          description="Copy your x-api-key header from Account Settings, then tap Payin API or Payout API below for ready-to-use PHP, Node.js, Python & Go code."
+          ctaLabel="View Payin API Code"
+          onAction={() => setActiveTab('payin')}
+          onDismiss={dismissGuide}
+        />
+      </div>
+
       <div className="api-tabs">
         <button className={`api-tab-btn ${activeTab === 'auth' ? 'active' : ''}`} onClick={() => setActiveTab('auth')}>Authentication</button>
-        <button className={`api-tab-btn ${activeTab === 'payin' ? 'active' : ''}`} onClick={() => setActiveTab('payin')}>Payin API</button>
-        <button className={`api-tab-btn ${activeTab === 'payout' ? 'active' : ''}`} onClick={() => setActiveTab('payout')}>Payout API</button>
+        <button
+          className={`api-tab-btn ${activeTab === 'payin' ? 'active' : ''}${showGuide ? ' api-guide-focus-tab' : ''}`}
+          onClick={() => {
+            dismissGuide();
+            setActiveTab('payin');
+          }}
+        >
+          Payin API
+        </button>
+        <button
+          className={`api-tab-btn ${activeTab === 'payout' ? 'active' : ''}`}
+          onClick={() => {
+            dismissGuide();
+            setActiveTab('payout');
+          }}
+        >
+          Payout API
+        </button>
         <button className={`api-tab-btn ${activeTab === 'query' ? 'active' : ''}`} onClick={() => setActiveTab('query')}>Query Order</button>
         <button className={`api-tab-btn ${activeTab === 'balance' ? 'active' : ''}`} onClick={() => setActiveTab('balance')}>Balance Check</button>
         <button className={`api-tab-btn ${activeTab === 'tools' ? 'active' : ''}`} onClick={() => setActiveTab('tools')}>Tools & Utils</button>

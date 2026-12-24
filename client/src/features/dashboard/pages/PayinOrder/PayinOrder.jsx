@@ -12,6 +12,10 @@ import {
   FiX
 } from 'react-icons/fi';
 import { toast } from 'react-toastify';
+import MobileActionGuideBanner, {
+  PAYIN_GUIDE_SEEN_KEY,
+  useMobileGuide,
+} from '../../../../components/ui/MobileActionGuide/MobileActionGuide';
 import Pagination from '../../../../components/ui/Pagination/Pagination';
 import api from '../../../../services/apiClient';
 import { exportToCsv } from '../../../../utils/exportCsv';
@@ -31,6 +35,7 @@ const PayinOrder = () => {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [pagination, setPagination] = useState(null);
+  const { showGuide, dismissGuide } = useMobileGuide(PAYIN_GUIDE_SEEN_KEY);
 
   // Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -210,11 +215,26 @@ const PayinOrder = () => {
           <button className="pg-btn pg-btn-secondary" onClick={() => openBindModal('')}>
             <FiLink /> Bind UTR
           </button>
-          <button className="pg-btn pg-btn-primary" onClick={openModal}>
+          <button
+            className={`pg-btn pg-btn-primary${showGuide ? ' mobile-guide-focus-btn' : ''}`}
+            onClick={() => {
+              dismissGuide();
+              openModal();
+            }}
+          >
             <FiPlus /> Create Payment Link
           </button>
         </div>
       </div>
+
+      <MobileActionGuideBanner
+        show={showGuide}
+        title="Create Your First Payment Link"
+        description="Tap Create Payment Link above, enter ₹100 or more, and click Generate Link to receive your first PayIn payment."
+        ctaLabel="Open Create Link"
+        onAction={openModal}
+        onDismiss={dismissGuide}
+      />
 
       {/* Table Card */}
       <div className="pg-card">

@@ -24,6 +24,7 @@ const DashboardLayout = () => {
 
       <div className="dashboard-content">
         <Header
+          isSidebarOpen={isSidebarOpen}
           toggleSidebarMobile={() => setIsSidebarOpen(!isSidebarOpen)}
           toggleSidebarDesktop={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
         />

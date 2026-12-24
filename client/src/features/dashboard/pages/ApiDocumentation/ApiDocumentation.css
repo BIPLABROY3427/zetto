@@ -228,3 +228,20 @@
   color: var(--primary);
   border-bottom-color: var(--primary);
 }
+
+@media (max-width: 1024px) {
+  .api-docs-container {
+    padding: 16px;
+  }
+
+  .api-tabs {
+    padding: 4px 2px 0;
+  }
+
+  .api-tab-btn.api-guide-focus-tab {
+    background: rgba(99, 102, 241, 0.12);
+    color: #4f46e5;
+    border-radius: 8px 8px 0 0;
+    animation: mobileGuideButtonPulse 1.6s ease-in-out infinite;
+  }
+}

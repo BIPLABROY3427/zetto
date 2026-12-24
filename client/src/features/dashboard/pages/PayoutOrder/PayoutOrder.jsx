@@ -10,6 +10,10 @@ import {
   FiX
 } from 'react-icons/fi';
 import { toast } from 'react-toastify';
+import MobileActionGuideBanner, {
+  PAYOUT_GUIDE_SEEN_KEY,
+  useMobileGuide,
+} from '../../../../components/ui/MobileActionGuide/MobileActionGuide';
 import Pagination from '../../../../components/ui/Pagination/Pagination';
 import api from '../../../../services/apiClient';
 import { exportToCsv } from '../../../../utils/exportCsv';
@@ -61,6 +65,7 @@ const PayoutOrder = () => {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [pagination, setPagination] = useState(null);
+  const { showGuide, dismissGuide } = useMobileGuide(PAYOUT_GUIDE_SEEN_KEY);
 
   // Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -204,11 +209,30 @@ const PayoutOrder = () => {
           <button className="pg-btn pg-btn-secondary" onClick={handleExport}>
             <FiDownload /> Export
           </button>
-          <button className="pg-btn pg-btn-primary" onClick={() => { resetForm(); setIsModalOpen(true); }}>
+          <button
+            className={`pg-btn pg-btn-primary${showGuide ? ' mobile-guide-focus-btn' : ''}`}
+            onClick={() => {
+              dismissGuide();
+              resetForm();
+              setIsModalOpen(true);
+            }}
+          >
             <FiPlus /> Create Payout Request
           </button>
         </div>
       </div>
+
+      <MobileActionGuideBanner
+        show={showGuide}
+        title="Create Your First Payout Request"
+        description="Tap Create Payout Request above, enter ₹100 or more with your bank details to submit your first payout."
+        ctaLabel="Open Request Payout"
+        onAction={() => {
+          resetForm();
+          setIsModalOpen(true);
+        }}
+        onDismiss={dismissGuide}
+      />
 
       {/* Table Card */}
       <div className="pg-card">

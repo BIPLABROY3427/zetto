@@ -13,6 +13,11 @@ import {
   FiUsers, FiX
 } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
+import {
+  API_DOCS_GUIDE_SEEN_KEY,
+  PAYIN_GUIDE_SEEN_KEY,
+  PAYOUT_GUIDE_SEEN_KEY,
+} from '../../../components/ui/MobileActionGuide/MobileActionGuide';
 import { useAuth } from '../../../context/AuthContext';
 import './Sidebar.css';
 
@@ -28,6 +33,22 @@ const Sidebar = ({ isSidebarOpen, isSidebarCollapsed, setIsSidebarOpen }) => {
   const location = useLocation();
   const { user: currentUser } = useAuth();
   const [expandedMenus, setExpandedMenus] = useState({});
+  const [guideStatus, setGuideStatus] = useState({ payin: false, payout: false, apiDocs: false });
+
+  useEffect(() => {
+    try {
+      const needPayin = localStorage.getItem(PAYIN_GUIDE_SEEN_KEY) !== '1';
+      const needPayout = localStorage.getItem(PAYOUT_GUIDE_SEEN_KEY) !== '1';
+      const needApiDocs = localStorage.getItem(API_DOCS_GUIDE_SEEN_KEY) !== '1';
+      setGuideStatus({ payin: needPayin, payout: needPayout, apiDocs: needApiDocs });
+
+      if (isSidebarOpen && window.innerWidth <= 1024 && (needPayin || needPayout)) {
+        setExpandedMenus(prev => ({ ...prev, recharge_management: true }));
+      }
+    } catch {
+      setGuideStatus({ payin: false, payout: false, apiDocs: false });
+    }
+  }, [isSidebarOpen, location.pathname]);
 
   /* ── Menu Definitions ── */
   const baseMenuItems = [
@@ -166,19 +187,31 @@ const Sidebar = ({ isSidebarOpen, isSidebarCollapsed, setIsSidebarOpen }) => {
       <div className="sidebar-menu">
         {!isSidebarCollapsed && <div className="menu-label">MAIN NAVIGATION</div>}
 
+        {!isSidebarCollapsed && (guideStatus.payin || guideStatus.payout || guideStatus.apiDocs) && (
+          <div className="sidebar-mobile-guide-tip">
+            <span className="sidebar-mobile-guide-dot" aria-hidden="true" />
+            <span>Tap <strong>Payins</strong>, <strong>Payouts</strong>, or <strong>Developer API</strong> below to get started</span>
+          </div>
+        )}
+
         <nav className="menu-nav">
           {menuItems.map(item => {
             const parentActive = isActive(item.id) || (item.subItems?.some(s => isActive(s.id)));
+            const showTopGuideBadge = !isSidebarCollapsed && item.id === '/dashboard/api-docs' && guideStatus.apiDocs;
             return (
               <div key={item.id} className="menu-item-wrapper">
                 <button
-                  className={`menu-item${parentActive ? ' active' : ''}`}
+                  className={`menu-item${parentActive ? ' active' : ''}${showTopGuideBadge ? ' guide-highlight' : ''}`}
                   onClick={() => handleClick(item)}
                 >
                   <Icon icon={item.icon} colorClass={item.color} />
 
                   {!isSidebarCollapsed && (
                     <span className="menu-text">{item.label}</span>
+                  )}
+
+                  {showTopGuideBadge && (
+                    <span className="submenu-guide-badge">Start</span>
                   )}
 
                   {!isSidebarCollapsed && item.subItems && (
@@ -191,15 +224,23 @@ const Sidebar = ({ isSidebarOpen, isSidebarCollapsed, setIsSidebarOpen }) => {
                 {/* Submenu */}
                 {!isSidebarCollapsed && item.subItems && (
                   <div className={`submenu-wrapper${expandedMenus[item.id] ? ' open' : ''}`}>
-                    {item.subItems.map(sub => (
-                      <button
-                        key={sub.id}
-                        className={`submenu-item${isActive(sub.id) ? ' active' : ''}`}
-                        onClick={() => handleClick(sub)}
-                      >
-                        <span className="submenu-text">{sub.label}</span>
-                      </button>
-                    ))}
+                    {item.subItems.map(sub => {
+                      const showGuideBadge =
+                        (sub.id === '/dashboard/payin' && guideStatus.payin) ||
+                        (sub.id === '/dashboard/payout' && guideStatus.payout);
+                      return (
+                        <button
+                          key={sub.id}
+                          className={`submenu-item${isActive(sub.id) ? ' active' : ''}${showGuideBadge ? ' guide-highlight' : ''}`}
+                          onClick={() => handleClick(sub)}
+                        >
+                          <span className="submenu-text">{sub.label}</span>
+                          {showGuideBadge && (
+                            <span className="submenu-guide-badge">Start</span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>

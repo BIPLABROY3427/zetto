@@ -345,3 +345,87 @@
 .dashboard-sidebar.collapsed .menu-icon {
   font-size: 1.2rem;
 }
+
+/* ═══════════════════════════════
+   MOBILE ONBOARDING GUIDE HIGHLIGHTS
+═══════════════════════════════ */
+.sidebar-mobile-guide-tip,
+.submenu-guide-badge {
+  display: none;
+}
+
+@keyframes sidebarGuidePulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(129, 140, 248, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(129, 140, 248, 0);
+  }
+}
+
+@keyframes sidebarGuideBgShimmer {
+  0%, 100% {
+    background: rgba(99, 102, 241, 0.16);
+  }
+  50% {
+    background: rgba(99, 102, 241, 0.3);
+  }
+}
+
+@media (max-width: 1024px) {
+  .sidebar-mobile-guide-tip {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0.25rem 0.75rem 0.65rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 10px;
+    background: rgba(99, 102, 241, 0.18);
+    border: 1px solid rgba(165, 180, 252, 0.45);
+    color: #e0e7ff;
+    font-size: 0.75rem;
+    line-height: 1.35;
+  }
+
+  .sidebar-mobile-guide-dot {
+    width: 8px;
+    height: 8px;
+    margin-top: 4px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: #818cf8;
+    animation: sidebarGuidePulse 1.5s infinite;
+  }
+
+  .submenu-item.guide-highlight,
+  .menu-item.guide-highlight {
+    color: #ffffff;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-right: 0.65rem;
+    animation: sidebarGuideBgShimmer 1.8s ease-in-out infinite;
+  }
+
+  .submenu-item.guide-highlight::before {
+    background: #818cf8;
+    width: 6px;
+    height: 6px;
+    box-shadow: 0 0 8px rgba(129, 140, 248, 0.9);
+  }
+
+  .submenu-guide-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #6366f1;
+    color: #ffffff;
+    font-size: 0.625rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    animation: sidebarGuidePulse 1.6s infinite;
+  }
+}
