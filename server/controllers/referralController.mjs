@@ -183,7 +183,6 @@ export const getMyReferrals = async (req, res) => {
         _id: u._id,
         name: u.name,
         email: maskEmail(u.email),
-        rawEmail: u.email,
         isActive: u.isActive !== false,
         createdAt: u.createdAt,
         totalPayinVolume,
@@ -206,15 +205,13 @@ export const getMyReferrals = async (req, res) => {
     }));
 
     const searchLower = String(search || '').trim().toLowerCase();
-    const filteredList = (searchLower
+    const filteredList = searchLower
       ? rankedList.filter(
           (item) =>
             String(item.name || '').toLowerCase().includes(searchLower) ||
-            String(item.rawEmail || '').toLowerCase().includes(searchLower) ||
             String(item.email || '').toLowerCase().includes(searchLower)
         )
-      : [...rankedList]
-    ).map(({ rawEmail: _rawEmail, ...safeItem }) => safeItem);
+      : [...rankedList];
 
     if (rankBy === 'commission') {
       filteredList.sort((a, b) => b.commissionEarned - a.commissionEarned);
