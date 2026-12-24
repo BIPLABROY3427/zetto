@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { redisClient } from '../config/config.mjs';
 import { sendSignupOTP, sendPasswordResetOTP } from '../utils/email.mjs';
 import { extractRequestMeta, getSessionFingerprint, logActivity } from '../services/activityLogger.mjs';
+import { ensureUserReferralCode, generateUniqueReferralCode } from '../services/referralService.mjs';
 
 const buildSessionRecord = (refreshTokenValue, req, loginAt = new Date()) => {
   const decoded = jwt.decode(refreshTokenValue);
@@ -44,32 +45,54 @@ const generateTokens = (userId) => {
 
 export const register = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password, referralCode } = req.body;
 
     if (!name || !email || !password) {
       return res.status(400).json({ message: 'All fields are required' });
     }
 
-    const existingUser = await User.findOne({ email });
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
       return res.status(400).json({ message: 'User already exists with this email' });
+    }
+
+    let referredById = null;
+    const cleanedRefCode = String(referralCode || '').trim().toUpperCase();
+    if (cleanedRefCode) {
+      const referrer = await User.findOne({
+        referralCode: cleanedRefCode,
+        isActive: { $ne: false },
+      })
+        .select('_id')
+        .lean();
+      if (!referrer) {
+        return res.status(400).json({ message: 'Invalid referral code. Please check or leave blank.' });
+      }
+      referredById = String(referrer._id);
     }
 
     // Generate 6 digit OTP
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
-    const signupData = { name, email, password, otp };
+    const signupData = {
+      name: String(name).trim(),
+      email: normalizedEmail,
+      password,
+      otp,
+      referredBy: referredById,
+    };
 
     // Save to Redis, expire in 10 minutes (600 seconds)
-    await redisClient.setEx(`signup:${email}`, 600, JSON.stringify(signupData));
+    await redisClient.setEx(`signup:${normalizedEmail}`, 600, JSON.stringify(signupData));
 
     // Send email
-    await sendSignupOTP(email, otp, name);
+    await sendSignupOTP(normalizedEmail, otp, signupData.name);
 
     res.status(200).json({
       message: 'OTP sent to email. Please verify to complete registration.',
       requireOtp: true,
-      email
+      email: normalizedEmail
     });
   } catch (error) {
     console.error('Register error:', error);
@@ -84,7 +107,8 @@ export const resendSignupOtp = async (req, res) => {
       return res.status(400).json({ message: 'Email is required' });
     }
 
-    const storedDataStr = await redisClient.get(`signup:${email}`);
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const storedDataStr = await redisClient.get(`signup:${normalizedEmail}`);
     if (!storedDataStr) {
       return res.status(400).json({ message: 'Session expired. Please sign up again.' });
     }
@@ -96,10 +120,10 @@ export const resendSignupOtp = async (req, res) => {
     storedData.otp = otp;
 
     // Refresh Redis timeout (10 mins)
-    await redisClient.setEx(`signup:${email}`, 600, JSON.stringify(storedData));
+    await redisClient.setEx(`signup:${normalizedEmail}`, 600, JSON.stringify(storedData));
 
     // Send email
-    await sendSignupOTP(email, otp, storedData.name);
+    await sendSignupOTP(normalizedEmail, otp, storedData.name);
 
     res.status(200).json({ message: 'New OTP sent successfully' });
   } catch (error) {
@@ -116,7 +140,8 @@ export const verifySignupOtp = async (req, res) => {
       return res.status(400).json({ message: 'Email and OTP are required' });
     }
 
-    const storedDataStr = await redisClient.get(`signup:${email}`);
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const storedDataStr = await redisClient.get(`signup:${normalizedEmail}`);
     if (!storedDataStr) {
       return res.status(400).json({ message: 'OTP expired or invalid session. Please sign up again.' });
     }
@@ -126,18 +151,18 @@ export const verifySignupOtp = async (req, res) => {
     // Track OTP attempts to prevent brute-force
     storedData.attempts = (storedData.attempts || 0) + 1;
     if (storedData.attempts > 5) {
-      await redisClient.del(`signup:${email}`);
+      await redisClient.del(`signup:${normalizedEmail}`);
       return res.status(429).json({ message: 'Too many failed attempts. Please sign up again.' });
     }
     // Write updated attempts back
-    await redisClient.setEx(`signup:${email}`, 600, JSON.stringify(storedData));
+    await redisClient.setEx(`signup:${normalizedEmail}`, 600, JSON.stringify(storedData));
 
     if (storedData.otp !== otp) {
       return res.status(400).json({ message: `Invalid OTP (${5 - storedData.attempts + 1} attempts remaining)` });
     }
 
     // Check if user somehow was created while waiting for OTP
-    const existingUser = await User.findOne({ email });
+    const existingUser = await User.findOne({ email: normalizedEmail });
     if (existingUser) {
       return res.status(400).json({ message: 'User already exists' });
     }
@@ -145,12 +170,15 @@ export const verifySignupOtp = async (req, res) => {
     // Auto-assign superadmin if none exists
     const hasSuperAdmin = await User.exists({ role: 'superadmin' });
     const assignRole = hasSuperAdmin ? 'user' : 'superadmin';
+    const userReferralCode = await generateUniqueReferralCode();
 
     const user = new User({
       name: storedData.name,
       email: storedData.email,
       password: storedData.password,
-      role: assignRole
+      role: assignRole,
+      referralCode: userReferralCode,
+      referredBy: storedData.referredBy || null,
     });
 
     const { accessToken, refreshToken } = generateTokens(user._id);
@@ -159,11 +187,17 @@ export const verifySignupOtp = async (req, res) => {
     await user.save();
 
     // Remove from redis
-    await redisClient.del(`signup:${email}`);
+    await redisClient.del(`signup:${normalizedEmail}`);
 
     res.status(201).json({
       message: 'Registration successful',
-      user: { id: user._id, name: user.name, email: user.email, role: user.role },
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        referralCode: user.referralCode,
+      },
       token: accessToken,
       refreshToken,
     });
@@ -197,6 +231,10 @@ export const login = async (req, res) => {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
 
+    if (!user.referralCode) {
+      user.referralCode = await ensureUserReferralCode(user._id);
+    }
+
     const { accessToken, refreshToken } = generateTokens(user._id);
 
     user.refreshTokens.push(refreshToken);
@@ -210,6 +248,7 @@ export const login = async (req, res) => {
       name: user.name,
       email: user.email,
       role: user.role,
+      referralCode: user.referralCode,
       permissions: user.customRole ? user.customRole.toObject({ flattenMaps: true }).permissions : null
     };
 

@@ -13,6 +13,7 @@ import {
     verifySignature
 } from '../services/aeropayService.mjs';
 import { webhookQueue } from '../services/webhookQueue.mjs';
+import { creditPayinReferralCommission } from '../services/referralService.mjs';
 
 /**
  * Utility to send webhook to the Merchant (Queued)
@@ -185,6 +186,8 @@ export const aeroPayInCallback = async (req, res) => {
                 },
                 { new: true }
             );
+
+            await creditPayinReferralCommission(updatedTx);
 
             // Fire webhook to merchant
             if (merchant) {
@@ -610,6 +613,8 @@ export const queryPayinOrder = async (req, res) => {
                                 { $inc: { walletBalance: updatedTx.amount - (updatedTx.commissionAmount || 0), totalReceived: Number(actualAmount || updatedTx.amount) } }
                             );
 
+                            await creditPayinReferralCommission(updatedTx);
+
                             const merchant = await User.findById(updatedTx.merchantId);
                             if (merchant) sendWebhookToMerchant(merchant, updatedTx);
                             transaction.status = 'completed';
@@ -899,25 +904,107 @@ export const getSystemHealth = async (req, res) => {
 };
 
 /**
- * @desc    Force-bind UTR to Pay-In Order Upstream
+ * @desc    Force-bind UTR to Pay-In Order Upstream (/api/payIn/bind)
  * @route   POST /api/v1/gateway/payin/bind
- * @access  Private (API Key)
+ * @access  Private (API Key or JWT)
  */
 export const bindPayinOrder = async (req, res) => {
     try {
-        const { orderNo, utr, amount } = req.body;
-        if (!orderNo || !utr || !amount) {
-            return res.status(400).json({ success: false, message: 'orderNo, utr, and amount are required' });
+        const cleanOrderNo = String(req.body?.orderNo || '').trim();
+        const cleanUtr = String(req.body?.utr || '').trim();
+
+        if (!cleanOrderNo || !cleanUtr) {
+            return res.status(400).json({ success: false, message: 'orderNo and utr are required' });
         }
 
-        // Validate transaction belongs to user
-        const transaction = await Transaction.findOne({ transactionId: orderNo, merchantId: req.user._id });
-        if (!transaction) return res.status(404).json({ success: false, message: 'Transaction not found' });
+        if (cleanUtr.length < 6 || cleanUtr.length > 50) {
+            return res.status(400).json({ success: false, message: 'Please enter a valid UTR number' });
+        }
 
-        const upstreamStatus = await bindUpstreamOrder(orderNo, utr);
-        res.status(200).json({ success: true, data: upstreamStatus });
+        const isPrivileged = req.user.role === 'superadmin' || req.user.role === 'admin';
+        const txQuery = isPrivileged
+            ? { transactionId: cleanOrderNo, type: 'payment' }
+            : { transactionId: cleanOrderNo, merchantId: req.user._id, type: 'payment' };
+
+        const transaction = await Transaction.findOne(txQuery);
+        if (!transaction) {
+            return res.status(404).json({ success: false, message: 'PayIn transaction not found' });
+        }
+
+        if (transaction.status === 'completed') {
+            return res.status(400).json({ success: false, message: 'This PayIn order is already completed' });
+        }
+
+        const upstreamStatus = await bindUpstreamOrder(cleanOrderNo, cleanUtr);
+        if (!upstreamStatus || typeof upstreamStatus !== 'object' || Number(upstreamStatus.code) !== 0) {
+            return res.status(400).json({
+                success: false,
+                message: upstreamStatus?.msg || 'Gateway failed to bind UTR to order',
+                data: upstreamStatus || null,
+            });
+        }
+
+        await Transaction.updateOne(
+            { _id: transaction._id },
+            {
+                $set: {
+                    gatewayOrderId: cleanUtr,
+                    gatewayResponse: upstreamStatus,
+                },
+            }
+        );
+
+        // Immediately check upstream order status so if AeroPay settled it, wallet credits at once safely
+        let finalStatus = transaction.status;
+        let queryData = null;
+        try {
+            queryData = await queryUpstreamPayIn(cleanOrderNo);
+            if (queryData?.data && String(queryData.data.orderState) === '1') {
+                const updatedTx = await Transaction.findOneAndUpdate(
+                    { _id: transaction._id, status: { $ne: 'completed' } },
+                    {
+                        $set: {
+                            status: 'completed',
+                            gatewayOrderId: cleanUtr,
+                            gatewayResponse: queryData,
+                        },
+                    },
+                    { new: true }
+                );
+                if (updatedTx) {
+                    const actualAmount = queryData.data.amount;
+                    await User.findOneAndUpdate(
+                        { _id: updatedTx.merchantId },
+                        {
+                            $inc: {
+                                walletBalance: updatedTx.amount - (updatedTx.commissionAmount || 0),
+                                totalReceived: Number(actualAmount || updatedTx.amount),
+                            },
+                        }
+                    );
+                    await creditPayinReferralCommission(updatedTx);
+                    const merchant = await User.findById(updatedTx.merchantId);
+                    if (merchant) sendWebhookToMerchant(merchant, updatedTx);
+                }
+                finalStatus = 'completed';
+            }
+        } catch {
+            // Non-fatal: webhook or reconciliation cron will complete settlement if still pending
+        }
+
+        return res.status(200).json({
+            success: true,
+            message:
+                finalStatus === 'completed'
+                    ? 'UTR bound & PayIn order marked completed!'
+                    : upstreamStatus.msg || 'UTR bound to AeroPay order successfully.',
+            status: finalStatus,
+            data: upstreamStatus,
+            upstreamQuery: queryData,
+        });
     } catch (error) {
-        res.status(500).json({ success: false, message: 'Failed to bind order upstream' });
+        console.error('Bind PayIn Order Error:', error);
+        return res.status(500).json({ success: false, message: 'Failed to bind order upstream' });
     }
 };
 

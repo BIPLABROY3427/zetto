@@ -14,6 +14,17 @@ import {
   resetWebhookSecret,
   updateWebhooks,
 } from '../controllers/settingsController.mjs';
+import {
+  getMyReferrals,
+  getReferralSettings,
+  updateReferralSettings,
+} from '../controllers/referralController.mjs';
+import {
+  createUsdtWithdrawRequest,
+  getAdminUsdtWithdrawals,
+  getMyUsdtWithdrawals,
+  processAdminUsdtWithdrawal,
+} from '../controllers/usdtWithdrawController.mjs';
 import { requireRole, verifyAuth } from "../middlewares/roleAuth.mjs";
 
 const router = express.Router();
@@ -22,6 +33,13 @@ router.get("/stats", verifyAuth, getDashboardStats);
 router.get("/kline", verifyAuth, getKLineData);
 router.get("/transactions", verifyAuth, getTransactions);
 router.post("/transactions/:id/resend-webhook", verifyAuth, resendWebhook);
+router.get("/referrals", verifyAuth, getMyReferrals);
+router.get("/usdt-withdrawals", verifyAuth, getMyUsdtWithdrawals);
+router.post("/usdt-withdrawals", verifyAuth, createUsdtWithdrawRequest);
+router.get("/admin/referral-settings", verifyAuth, requireRole('superadmin'), getReferralSettings);
+router.put("/admin/referral-settings", verifyAuth, requireRole('superadmin'), updateReferralSettings);
+router.get("/admin/usdt-withdrawals", verifyAuth, requireRole('superadmin'), getAdminUsdtWithdrawals);
+router.put("/admin/usdt-withdrawals/:id", verifyAuth, requireRole('superadmin'), processAdminUsdtWithdrawal);
 router.get("/admin/transactions", verifyAuth, requireRole('superadmin', 'admin'), getAllSystemTransactions);
 router.post("/admin/transactions/:id/sync", verifyAuth, requireRole('superadmin', 'admin'), syncTransactionStatus);
 router.post('/admin/transactions/:id/cancel-payout', verifyAuth, requireRole('superadmin', 'admin'), cancelPayoutQueue);

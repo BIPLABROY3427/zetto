@@ -5,6 +5,7 @@ import User from '../models/User.mjs';
 import { logActivity } from '../services/activityLogger.mjs';
 import { queryUpstreamPayIn, queryUpstreamPayOut } from '../services/aeropayService.mjs';
 import { sendWebhookToMerchant } from './gatewayController.mjs';
+import { creditPayinReferralCommission } from '../services/referralService.mjs';
 
 /**
  * @desc    Get dashboard aggregated stats and chart data
@@ -667,6 +668,7 @@ export const syncTransactionStatus = async (req, res) => {
             { _id: updatedTx.merchantId },
             { $inc: { walletBalance: updatedTx.amount - (updatedTx.commissionAmount || 0), totalReceived: Number(actualAmount || updatedTx.amount) } }
           );
+          await creditPayinReferralCommission(updatedTx);
         }
         // For payout success, wallet is already deducted, no balance change needed
 

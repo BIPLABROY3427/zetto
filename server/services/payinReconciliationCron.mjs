@@ -3,6 +3,7 @@ import Transaction from '../models/Transaction.mjs';
 import User from '../models/User.mjs';
 import { queryUpstreamPayIn } from './aeropayService.mjs';
 import { sendWebhookToMerchant } from '../controllers/gatewayController.mjs';
+import { creditPayinReferralCommission } from './referralService.mjs';
 
 /**
  * Pay-In Reconciliation Cron
@@ -60,6 +61,8 @@ cron.schedule('*/2 * * * *', async () => {
                             },
                             { new: true }
                         );
+
+                        await creditPayinReferralCommission(updatedTx);
 
                         if (merchant) {
                             sendWebhookToMerchant(merchant, updatedTx);

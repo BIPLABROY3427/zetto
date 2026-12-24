@@ -40,6 +40,12 @@ const PayinOrder = () => {
   const [paymentLink, setPaymentLink] = useState(null);
   const [copied, setCopied] = useState(false);
 
+  // Bind UTR Modal
+  const [isBindModalOpen, setIsBindModalOpen] = useState(false);
+  const [bindOrderNo, setBindOrderNo] = useState('');
+  const [bindUtr, setBindUtr] = useState('');
+  const [bindingUtr, setBindingUtr] = useState(false);
+
   const fetchTransactions = async () => {
     try {
       setLoading(true);
@@ -143,6 +149,43 @@ const PayinOrder = () => {
 
   const closeModal = () => { setIsModalOpen(false); setPaymentLink(null); };
 
+  const openBindModal = (prefillOrderNo = '') => {
+    setBindOrderNo(prefillOrderNo);
+    setBindUtr('');
+    setIsBindModalOpen(true);
+  };
+
+  const closeBindModal = () => {
+    setIsBindModalOpen(false);
+    setBindOrderNo('');
+    setBindUtr('');
+  };
+
+  const handleBindUtrSubmit = async (e) => {
+    e.preventDefault();
+    if (bindingUtr) return;
+    const cleanOrderNo = bindOrderNo.trim();
+    const cleanUtr = bindUtr.trim();
+    if (!cleanOrderNo || !cleanUtr) {
+      toast.warning('Order No and UTR are required');
+      return;
+    }
+    try {
+      setBindingUtr(true);
+      const { data: resData } = await api.post('/v1/gateway/payin/bind', {
+        orderNo: cleanOrderNo,
+        utr: cleanUtr,
+      });
+      toast.success(resData?.message || 'UTR bound successfully!');
+      closeBindModal();
+      fetchTransactions();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to bind UTR');
+    } finally {
+      setBindingUtr(false);
+    }
+  };
+
   return (
     <div className="pg-root">
       {/* Toolbar */}
@@ -163,6 +206,9 @@ const PayinOrder = () => {
         <div className="pg-actions" style={{ display: 'flex', gap: '8px' }}>
           <button className="pg-btn pg-btn-secondary" onClick={handleExport}>
             <FiDownload /> Export
+          </button>
+          <button className="pg-btn pg-btn-secondary" onClick={() => openBindModal('')}>
+            <FiLink /> Bind UTR
           </button>
           <button className="pg-btn pg-btn-primary" onClick={openModal}>
             <FiPlus /> Create Payment Link
@@ -230,13 +276,22 @@ const PayinOrder = () => {
                     <td className="po-date">{new Date(tx.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
                     <td style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                       {tx.status === 'pending' && (
-                        <button
-                          className="pg-btn pg-btn-secondary pg-btn-sm"
-                          onClick={() => handleSyncStatus(tx.transactionId)}
-                          title="Sync with Upstream"
-                        >
-                          <FiRefreshCw />
-                        </button>
+                        <>
+                          <button
+                            className="pg-btn pg-btn-secondary pg-btn-sm"
+                            onClick={() => openBindModal(tx.transactionId)}
+                            title="Bind UTR"
+                          >
+                            Bind UTR
+                          </button>
+                          <button
+                            className="pg-btn pg-btn-secondary pg-btn-sm"
+                            onClick={() => handleSyncStatus(tx.transactionId)}
+                            title="Sync with Upstream"
+                          >
+                            <FiRefreshCw />
+                          </button>
+                        </>
                       )}
                       <button
                         className="pg-btn pg-btn-secondary pg-btn-sm"
@@ -317,6 +372,55 @@ const PayinOrder = () => {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Bind UTR Modal */}
+      {isBindModalOpen && (
+        <div className="pg-modal-backdrop" onClick={e => e.target === e.currentTarget && closeBindModal()}>
+          <div className="pg-modal pg-modal-sm">
+            <div className="pg-modal-header">
+              <h3 className="pg-modal-title">
+                <FiLink style={{ marginRight: 8, color: 'var(--primary)' }} />
+                Bind UTR to PayIn Order
+              </h3>
+              <button className="pg-modal-close" onClick={closeBindModal}><FiX /></button>
+            </div>
+            <form onSubmit={handleBindUtrSubmit}>
+              <div className="pg-modal-body pg-form">
+                <div className="pg-form-row">
+                  <label className="pg-label"><span className="pg-label-req">*</span> Order No</label>
+                  <input
+                    type="text"
+                    required
+                    className="pg-field"
+                    style={{ fontFamily: 'monospace' }}
+                    placeholder="e.g. PAY_1796481736003_au2e4"
+                    value={bindOrderNo}
+                    onChange={e => setBindOrderNo(e.target.value)}
+                  />
+                </div>
+                <div className="pg-form-row">
+                  <label className="pg-label"><span className="pg-label-req">*</span> UTR / RRN Number</label>
+                  <input
+                    type="text"
+                    required
+                    className="pg-field"
+                    style={{ fontFamily: 'monospace' }}
+                    placeholder="Enter 12-digit UTR"
+                    value={bindUtr}
+                    onChange={e => setBindUtr(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="pg-modal-footer">
+                <button type="button" className="pg-btn pg-btn-secondary" onClick={closeBindModal} disabled={bindingUtr}>Cancel</button>
+                <button type="submit" className="pg-btn pg-btn-primary" disabled={bindingUtr}>
+                  {bindingUtr ? 'Binding...' : 'Bind UTR'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

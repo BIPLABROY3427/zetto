@@ -1,0 +1,129 @@
+/* ReferAndEarn */
+.rf-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 1.35rem 1.5rem;
+  background: linear-gradient(135deg, #eef2ff 0%, #f8fafc 100%);
+  border: 1px solid #c7d2fe;
+  border-radius: var(--radius-md, 14px);
+  margin-bottom: 1.25rem;
+}
+
+.rf-hero-title {
+  margin: 0 0 4px;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rf-hero-sub {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.rf-share-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.rf-code-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0.5rem 0.85rem;
+  background: #ffffff;
+  border: 1px dashed #6366f1;
+  border-radius: 10px;
+  font-family: monospace;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #4338ca;
+}
+
+.rf-link-preview {
+  padding: 0.5rem 0.85rem;
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  font-size: 0.82rem;
+  color: #334155;
+  max-width: 320px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rf-admin-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: var(--radius-md, 14px);
+  margin-bottom: 1.25rem;
+}
+
+.rf-admin-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.rf-rate-input {
+  width: 110px;
+}
+
+.rf-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.rf-rank-pill.top1 {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.rf-rank-pill.top2 {
+  background: #e2e8f0;
+  color: #1e293b;
+}
+
+.rf-rank-pill.top3 {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.rf-toolbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+@media (max-width: 768px) {
+  .rf-link-preview {
+    max-width: 100%;
+  }
+}

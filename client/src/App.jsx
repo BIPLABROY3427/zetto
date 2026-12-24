@@ -12,6 +12,7 @@ const DashboardLayout = lazy(() => import("./features/dashboard/layout/Dashboard
 const Overview = lazy(() => import("./features/dashboard/pages/Overview/Overview"));
 const BasicSetting = lazy(() => import("./features/dashboard/pages/BasicSetting/BasicSetting"));
 const PayinOrder = lazy(() => import("./features/dashboard/pages/PayinOrder/PayinOrder"));
+const BindUtr = lazy(() => import("./features/dashboard/pages/PayinOrder/BindUtr"));
 const PayoutOrder = lazy(() => import("./features/dashboard/pages/PayoutOrder/PayoutOrder"));
 const DailySummary = lazy(() => import("./features/dashboard/pages/DailySummary/DailySummary"));
 const BalDaySum = lazy(() => import("./features/dashboard/pages/BalDaySum/BalDaySum"));
@@ -25,6 +26,10 @@ const ApiDocumentation = lazy(() => import("./features/dashboard/pages/ApiDocume
 const UserProfileDetails = lazy(() => import("./features/dashboard/pages/UserProfileDetails/UserProfileDetails"));
 const AccountSettings = lazy(() => import("./features/dashboard/pages/AccountSettings/AccountSettings"));
 const ActivityLog = lazy(() => import("./features/dashboard/pages/ActivityLog/ActivityLog"));
+const ReferAndEarn = lazy(() => import("./features/dashboard/pages/Refer/ReferAndEarn"));
+const SuperAdminReferrals = lazy(() => import("./features/dashboard/pages/SuperAdminReferrals/SuperAdminReferrals"));
+const UsdtWithdraw = lazy(() => import("./features/dashboard/pages/UsdtWithdraw/UsdtWithdraw"));
+const SuperAdminUsdt = lazy(() => import("./features/dashboard/pages/SuperAdminUsdt/SuperAdminUsdt"));
 
 const ProtectedRoute = () => {
   const { user, loading } = useAuth();
@@ -48,6 +53,16 @@ const AdminRoute = () => {
   }
 
   return user?.role === 'admin' || user?.role === 'superadmin' ? <Outlet /> : <Navigate to="/dashboard" />;
+};
+
+const SuperAdminRoute = () => {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return <div style={{ display: 'flex', justifyContent: 'center', height: '100vh', alignItems: 'center', background: '#0f172a', color: '#00d2ff' }}>Loading...</div>;
+  }
+
+  return user?.role === 'superadmin' ? <Outlet /> : <Navigate to="/dashboard" />;
 };
 
 const PermissionRoute = ({ moduleName }) => {
@@ -101,6 +116,7 @@ const App = () => {
 
               <Route element={<PermissionRoute moduleName="Payin Management" />}>
                 <Route path="payin" element={<PayinOrder />} />
+                <Route path="bind-utr" element={<BindUtr />} />
               </Route>
 
               <Route element={<PermissionRoute moduleName="Payout Management" />}>
@@ -116,6 +132,8 @@ const App = () => {
                 <Route path="tickets" element={<Tickets />} />
               </Route>
 
+              <Route path="usdt-withdraw" element={<UsdtWithdraw />} />
+              <Route path="refer" element={<ReferAndEarn />} />
               <Route path="api-docs" element={<ApiDocumentation />} />
 
               {/* ADMIN / SUPERADMIN ROUTES */}
@@ -125,6 +143,10 @@ const App = () => {
                   <Route path="users/:id" element={<UserProfileDetails />} />
                 </Route>
                 <Route path="roles-permissions" element={<RolesAndPermissions />} />
+                <Route element={<SuperAdminRoute />}>
+                  <Route path="system-referrals" element={<SuperAdminReferrals />} />
+                  <Route path="system-usdt-withdrawals" element={<SuperAdminUsdt />} />
+                </Route>
                 <Route element={<PermissionRoute moduleName="Dashboard Overview" />}>
                   <Route path="system-overview" element={<SuperAdminOverview />} />
                 </Route>

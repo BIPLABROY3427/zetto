@@ -3,6 +3,8 @@ import {
   FiChevronDown,
   FiCode,
   FiCreditCard,
+  FiDollarSign,
+  FiGift,
   FiHome,
   FiMessageSquare,
   FiSettings,
@@ -36,6 +38,7 @@ const Sidebar = ({ isSidebarOpen, isSidebarCollapsed, setIsSidebarOpen }) => {
       id: 'recharge_management', label: 'Payment', icon: FiCreditCard, color: 'icon-emerald',
       subItems: [
         { id: '/dashboard/payin', label: 'Payins' },
+        { id: '/dashboard/bind-utr', label: 'Bind UTR' },
         { id: '/dashboard/payout', label: 'Payouts' },
         { id: '/dashboard/daily-summary', label: 'Daily Summary' },
         { id: '/dashboard/bal-day-sum', label: 'Balance Summary' },
@@ -45,6 +48,8 @@ const Sidebar = ({ isSidebarOpen, isSidebarCollapsed, setIsSidebarOpen }) => {
       id: 'support_tickets', label: 'Support Tickets', icon: FiMessageSquare, color: 'icon-rose',
       subItems: [{ id: '/dashboard/tickets', label: 'Ticket List' }],
     },
+    { id: '/dashboard/usdt-withdraw', label: 'USDT Withdraw', icon: FiDollarSign, color: 'icon-emerald' },
+    { id: '/dashboard/refer', label: 'Refer & Earn', icon: FiGift, color: 'icon-purple' },
     { id: '/dashboard/api-docs', label: 'Developer API', icon: FiCode, color: 'icon-cyan' },
   ];
 
@@ -55,6 +60,8 @@ const Sidebar = ({ isSidebarOpen, isSidebarCollapsed, setIsSidebarOpen }) => {
         { id: '/dashboard/system-overview', label: 'Gateway Health' },
         { id: '/dashboard/users', label: 'User Management' },
         { id: '/dashboard/roles-permissions', label: 'Roles & Permissions' },
+        { id: '/dashboard/system-referrals', label: 'Refer & Commission' },
+        { id: '/dashboard/system-usdt-withdrawals', label: 'USDT Withdrawals' },
         { id: '/dashboard/system-payins', label: 'Payin' },
         { id: '/dashboard/system-payouts', label: 'Payout' },
         { id: '/dashboard/system-transactions', label: 'Transaction History' },

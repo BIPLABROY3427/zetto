@@ -6,8 +6,10 @@ import {
   FiChevronDown,
   FiChevronRight,
   FiDollarSign,
+  FiInfo,
   FiPercent,
-  FiRefreshCw
+  FiRefreshCw,
+  FiX
 } from 'react-icons/fi';
 import { toast } from 'react-toastify';
 import api from '../../../../services/apiClient';
@@ -38,6 +40,7 @@ const Overview = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [isUsdtModalOpen, setIsUsdtModalOpen] = useState(false);
 
   const fetchStats = async (showLoader = true) => {
     if (showLoader) setLoading(true);
@@ -215,12 +218,76 @@ const Overview = () => {
                 <td><span className="ov-badge withdraw">Withdraw</span></td>
                 <td>0.00%</td>
                 <td>₹0</td>
-                <td><span className="ov-status closed">Closed</span></td>
+                <td><span className="ov-status open">Open</span></td>
+              </tr>
+              <tr
+                className="ov-clickable-row"
+                onClick={() => setIsUsdtModalOpen(true)}
+                title="Click to view USDT withdrawal details"
+              >
+                <td>
+                  <span className="ov-badge usdt">USDT</span>
+                  <span className="ov-usdt-hint">View Info</span>
+                </td>
+                <td>0.00%</td>
+                <td>₹0</td>
+                <td><span className="ov-status open">Open</span></td>
               </tr>
             </tbody>
           </table>
         </div>
       </Section>
+
+      {isUsdtModalOpen && (
+        <div
+          className="pg-modal-backdrop"
+          onClick={(e) => e.target === e.currentTarget && setIsUsdtModalOpen(false)}
+        >
+          <div className="pg-modal pg-modal-sm" role="dialog" aria-modal="true" aria-labelledby="usdt-info-title">
+            <div className="pg-modal-header">
+              <h3 id="usdt-info-title" className="pg-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <FiInfo style={{ color: '#047857' }} /> USDT Withdrawal Info
+              </h3>
+              <button
+                type="button"
+                className="pg-modal-close"
+                onClick={() => setIsUsdtModalOpen(false)}
+                aria-label="Close"
+              >
+                <FiX />
+              </button>
+            </div>
+            <div className="pg-modal-body">
+              <div className="ov-usdt-info-card">
+                <div className="ov-usdt-info-row highlight">
+                  <span style={{ color: '#065f46', fontWeight: 600 }}>Minimum USDT Withdraw</span>
+                  <strong style={{ color: '#047857', fontSize: '0.96rem' }}>1000 USDT</strong>
+                </div>
+                <div className="ov-usdt-info-row">
+                  <span style={{ color: '#475569', fontWeight: 500 }}>USDT Withdrawal Fee</span>
+                  <strong style={{ color: '#16a34a' }}>0% (No Extra Fee)</strong>
+                </div>
+                <div className="ov-usdt-info-row">
+                  <span style={{ color: '#475569', fontWeight: 500 }}>USDT Charge / Rate</span>
+                  <strong style={{ color: '#0f172a' }}>₹112 per USDT</strong>
+                </div>
+                <p className="ov-usdt-note">
+                  Minimum withdrawal is <strong>1000 USDT</strong>. There is <strong>no extra withdrawal fee</strong> on USDT withdrawals, and the applicable charge is <strong>₹112 per USDT</strong>.
+                </p>
+              </div>
+            </div>
+            <div className="pg-modal-footer">
+              <button
+                type="button"
+                className="pg-btn pg-btn-primary"
+                onClick={() => setIsUsdtModalOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

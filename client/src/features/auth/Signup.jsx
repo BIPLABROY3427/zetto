@@ -1,19 +1,37 @@
-import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import apiClient from '../../services/apiClient';
 import { toast } from 'react-toastify';
-import { FiUser, FiMail, FiLock, FiEye, FiEyeOff, FiUserPlus } from 'react-icons/fi';
+import { FiUser, FiMail, FiLock, FiEye, FiEyeOff, FiUserPlus, FiGift } from 'react-icons/fi';
 import './Auth.css';
 import AuthBrand from './AuthBrand';
 
 const Signup = () => {
-  const [formData, setFormData] = useState({ name: '', email: '', password: '' });
+  const [searchParams] = useSearchParams();
+  const urlRefCode = (searchParams.get('ref') || '').trim().toUpperCase();
+  const [formData, setFormData] = useState({
+    name: '',
+    email: '',
+    password: '',
+    referralCode: urlRefCode,
+  });
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
 
-  const handleChange = (e) =>
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+  useEffect(() => {
+    if (urlRefCode) {
+      setFormData((prev) => ({ ...prev, referralCode: urlRefCode }));
+    }
+  }, [urlRefCode]);
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData({
+      ...formData,
+      [name]: name === 'referralCode' ? value.toUpperCase() : value,
+    });
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -23,7 +41,10 @@ const Signup = () => {
     }
     try {
       setLoading(true);
-      await apiClient.post('/auth/register', formData);
+      await apiClient.post('/auth/register', {
+        ...formData,
+        referralCode: formData.referralCode.trim().toUpperCase(),
+      });
       toast.success('OTP sent to your email!');
       navigate('/auth-otp', { state: { email: formData.email } });
     } catch (err) {
@@ -115,6 +136,31 @@ const Signup = () => {
                   }} />
                 </div>
               )}
+            </div>
+
+            {/* Referral Code (Optional) */}
+            <div className="auth-field">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label className="auth-label" htmlFor="referralCode">Refer ID / Referral Code (Optional)</label>
+                {urlRefCode && (
+                  <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#16a34a' }}>
+                    Applied from invite link
+                  </span>
+                )}
+              </div>
+              <div className="auth-input-wrap">
+                <span className="auth-input-icon"><FiGift /></span>
+                <input
+                  type="text"
+                  id="referralCode"
+                  name="referralCode"
+                  className="auth-input with-icon"
+                  placeholder="Enter Refer ID (e.g. ZT8K2M9A)"
+                  value={formData.referralCode}
+                  onChange={handleChange}
+                  autoComplete="off"
+                />
+              </div>
             </div>
 
             <button type="submit" className="auth-submit" disabled={loading}>

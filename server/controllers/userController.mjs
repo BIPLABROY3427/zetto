@@ -9,6 +9,7 @@ import User from '../models/User.mjs';
 import Transaction from '../models/Transaction.mjs';
 import ActivityLog from '../models/ActivityLog.mjs';
 import { getSessionFingerprint, logActivity } from '../services/activityLogger.mjs';
+import { ensureUserReferralCode, generateUniqueReferralCode } from '../services/referralService.mjs';
 import { moderateImage } from '../services/MediaModerationService.mjs';
 
 // Get all users
@@ -564,6 +565,7 @@ export const createUser = async (req, res) => {
     }
 
     // Pass plain password so User.mjs pre('save') hook hashes it once (avoid double hashing)
+    const referralCode = await generateUniqueReferralCode();
     const newUser = await User.create({
       name: String(name).trim(),
       email: normalizedEmail,
@@ -571,7 +573,8 @@ export const createUser = async (req, res) => {
       isVerified: true, // Auto verified
       role: finalRole,
       customRole: finalCustomRole,
-      apiKey: crypto.randomBytes(8).toString('hex')
+      apiKey: crypto.randomBytes(8).toString('hex'),
+      referralCode,
     });
 
     const userSafe = newUser.toObject();
@@ -589,6 +592,7 @@ export const createUser = async (req, res) => {
 // @access  Private
 export const getMyProfile = async (req, res) => {
   try {
+    await ensureUserReferralCode(req.user._id);
     const user = await User.findById(req.user._id).select('-password').populate('customRole');
     if (!user) {
       return res.status(404).json({ status: false, message: 'User not found' });

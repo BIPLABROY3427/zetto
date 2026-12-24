@@ -83,6 +83,22 @@ const userSchema = new mongoose.Schema(
     isPayoutEnabled: { type: Boolean, default: true },
     totalReceived: { type: Number, default: 0 },
     totalWithdrawals: { type: Number, default: 0 },
+    referralCode: {
+      type: String,
+      unique: true,
+      sparse: true,
+      uppercase: true,
+      trim: true,
+      index: true,
+    },
+    referredBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+      index: true,
+    },
+    referralCommissionPercent: { type: Number, default: null },
+    totalReferralEarnings: { type: Number, default: 0 },
     upiPool: [
       {
         upiId: { type: String, required: true, trim: true },
