@@ -19,11 +19,18 @@ export const apiOrJwtAuth = async (req, res, next) => {
         return res.status(403).json({ success: false, message: 'Merchant account is deactivated' });
       }
 
-      // Enforce IPv4 whitelist only on API key requests (dashboard JWT session remains accessible)
+      // Enforce IP whitelist only on API key requests (dashboard JWT session remains accessible)
       const ipCheck = isMerchantIpAllowed(merchant, req);
       if (!ipCheck.allowed) {
+        if (ipCheck.clientIp) {
+          User.updateOne(
+            { _id: merchant._id },
+            { $set: { lastBlockedApiIp: ipCheck.clientIp, lastBlockedApiIpAt: new Date() } }
+          ).catch(() => {});
+        }
         return res.status(403).json({
           success: false,
+          clientIp: ipCheck.clientIp || '',
           message: buildIpDeniedMessage(ipCheck),
         });
       }

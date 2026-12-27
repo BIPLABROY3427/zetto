@@ -24,11 +24,18 @@ export const apiKeyAuth = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Merchant account is deactivated. Contact support.' });
     }
 
-    // ─── SECURITY: Enforce IPv4 Whitelist for x-api-key calls ────────────────
+    // ─── SECURITY: Enforce IP Whitelist for x-api-key calls ─────────────────
     const ipCheck = isMerchantIpAllowed(merchant, req);
     if (!ipCheck.allowed) {
+      if (ipCheck.clientIp) {
+        User.updateOne(
+          { _id: merchant._id },
+          { $set: { lastBlockedApiIp: ipCheck.clientIp, lastBlockedApiIpAt: new Date() } }
+        ).catch(() => {});
+      }
       return res.status(403).json({
         success: false,
+        clientIp: ipCheck.clientIp || '',
         message: buildIpDeniedMessage(ipCheck),
       });
     }

@@ -1,7 +1,7 @@
 import User from '../models/User.mjs';
 import crypto from 'crypto';
 import { logActivity } from '../services/activityLogger.mjs';
-import { inspectClientIp, isValidIpv4, normalizeIpv4 } from '../utils/ipHelper.mjs';
+import { getIpVersion, inspectClientIp, isValidIp, normalizeIp } from '../utils/ipHelper.mjs';
 
 /**
  * @desc    Update Merchant Webhook Settings (callbackUrl)
@@ -115,7 +115,7 @@ const MAX_WHITELISTED_IPS = 25;
 export const getIpWhitelist = async (req, res) => {
     try {
         const user = await User.findById(req.user._id)
-            .select('ipWhitelistEnabled whitelistedIps')
+            .select('ipWhitelistEnabled whitelistedIps lastBlockedApiIp lastBlockedApiIpAt')
             .lean();
 
         if (!user) {
@@ -128,9 +128,13 @@ export const getIpWhitelist = async (req, res) => {
             success: true,
             ipWhitelistEnabled: Boolean(user.ipWhitelistEnabled),
             whitelistedIps: user.whitelistedIps || [],
-            currentIp: ipInfo.ipv4,
+            currentIp: ipInfo.ip || ipInfo.rawIp,
             rawDetectedIp: ipInfo.rawIp,
+            ipVersion: ipInfo.version,
             isIpv6Detected: ipInfo.isIpv6,
+            viaCloudflare: ipInfo.viaCloudflare,
+            lastBlockedApiIp: user.lastBlockedApiIp || '',
+            lastBlockedApiIpAt: user.lastBlockedApiIpAt || null,
         });
     } catch (error) {
         console.error('getIpWhitelist Error:', error);
@@ -139,29 +143,31 @@ export const getIpWhitelist = async (req, res) => {
 };
 
 /**
- * @desc    Add an IPv4 address to the merchant's whitelist
+ * @desc    Add an IPv4 or IPv6 address to the merchant's whitelist
  * @route   POST /api/dashboard/settings/ip-whitelist
  * @access  Private
  */
 export const addWhitelistedIp = async (req, res) => {
     try {
-        const normalizedIp = normalizeIpv4(req.body?.ip);
+        const normalizedIp = normalizeIp(req.body?.ip);
         const label = String(req.body?.label || '').trim().slice(0, 50);
 
-        if (!isValidIpv4(normalizedIp)) {
+        if (!isValidIp(normalizedIp)) {
             return res.status(400).json({
                 success: false,
-                message: 'Please enter a valid IPv4 address (e.g. 203.0.113.25)',
+                message: 'Please enter a valid IPv4 or IPv6 address (e.g. 203.0.113.25)',
             });
         }
 
-        const user = await User.findById(req.user._id).select('ipWhitelistEnabled whitelistedIps');
+        const user = await User.findById(req.user._id).select(
+            'ipWhitelistEnabled whitelistedIps lastBlockedApiIp lastBlockedApiIpAt'
+        );
         if (!user) {
             return res.status(404).json({ success: false, message: 'User not found' });
         }
 
         const existing = (user.whitelistedIps || []).some(
-            (entry) => normalizeIpv4(entry.ip) === normalizedIp
+            (entry) => normalizeIp(entry.ip) === normalizedIp
         );
         if (existing) {
             return res.status(400).json({
@@ -173,7 +179,7 @@ export const addWhitelistedIp = async (req, res) => {
         if ((user.whitelistedIps || []).length >= MAX_WHITELISTED_IPS) {
             return res.status(400).json({
                 success: false,
-                message: `Maximum ${MAX_WHITELISTED_IPS} IPv4 addresses can be whitelisted per account`,
+                message: `Maximum ${MAX_WHITELISTED_IPS} IP addresses can be whitelisted per account`,
             });
         }
 
@@ -183,6 +189,11 @@ export const addWhitelistedIp = async (req, res) => {
             addedAt: new Date(),
         });
 
+        if (user.lastBlockedApiIp && normalizeIp(user.lastBlockedApiIp) === normalizedIp) {
+            user.lastBlockedApiIp = '';
+            user.lastBlockedApiIpAt = null;
+        }
+
         // Auto-enable whitelisting if explicitly requested
         if (req.body?.enable === true) {
             user.ipWhitelistEnabled = true;
@@ -190,22 +201,25 @@ export const addWhitelistedIp = async (req, res) => {
 
         await user.save();
 
+        const verLabel = getIpVersion(normalizedIp) === 6 ? 'IPv6' : 'IPv4';
         logActivity(
             req.user._id,
             'settings_update',
-            `Whitelisted IPv4 ${normalizedIp}${label ? ` (${label})` : ''}`,
+            `Whitelisted ${verLabel} ${normalizedIp}${label ? ` (${label})` : ''}`,
             req
         );
 
         return res.status(201).json({
             success: true,
-            message: `IPv4 ${normalizedIp} added to whitelist`,
+            message: `${verLabel} ${normalizedIp} added to whitelist`,
             ipWhitelistEnabled: Boolean(user.ipWhitelistEnabled),
             whitelistedIps: user.whitelistedIps,
+            lastBlockedApiIp: user.lastBlockedApiIp || '',
+            lastBlockedApiIpAt: user.lastBlockedApiIpAt || null,
         });
     } catch (error) {
         console.error('addWhitelistedIp Error:', error);
-        return res.status(500).json({ success: false, message: 'Failed to add IPv4 to whitelist' });
+        return res.status(500).json({ success: false, message: 'Failed to add IP to whitelist' });
     }
 };
 
@@ -265,7 +279,7 @@ export const removeWhitelistedIp = async (req, res) => {
         }
 
         const target = (user.whitelistedIps || []).find(
-            (entry) => String(entry._id) === ipId || normalizeIpv4(entry.ip) === normalizeIpv4(ipId)
+            (entry) => String(entry._id) === ipId || normalizeIp(entry.ip) === normalizeIp(ipId)
         );
         if (!target) {
             return res.status(404).json({ success: false, message: 'Whitelisted IP entry not found' });

@@ -71,6 +71,8 @@ const userSchema = new mongoose.Schema(
         addedAt: { type: Date, default: Date.now },
       }
     ],
+    lastBlockedApiIp: { type: String, default: '' },
+    lastBlockedApiIpAt: { type: Date, default: null },
     businessName: { type: String, trim: true, default: '' },
     website: { type: String, trim: true, default: '' },
     phoneNumber: { type: String, trim: true, default: '' },
