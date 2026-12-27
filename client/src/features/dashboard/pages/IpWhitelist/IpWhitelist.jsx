@@ -74,10 +74,6 @@ const IpWhitelist = () => {
 
   const handleToggle = async () => {
     const nextState = !ipWhitelistEnabled;
-    if (nextState && whitelistedIps.length === 0) {
-      toast.warning('Add at least one IP address before enabling whitelisting');
-      return;
-    }
 
     try {
       setToggling(true);

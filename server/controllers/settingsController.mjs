@@ -236,26 +236,23 @@ export const toggleIpWhitelist = async (req, res) => {
             return res.status(404).json({ success: false, message: 'User not found' });
         }
 
-        if (enabled && (!user.whitelistedIps || user.whitelistedIps.length === 0)) {
-            return res.status(400).json({
-                success: false,
-                message: 'Add at least one IPv4 address before enabling IP whitelisting',
-            });
-        }
-
         user.ipWhitelistEnabled = enabled;
         await user.save();
 
         logActivity(
             req.user._id,
             'settings_update',
-            `${enabled ? 'Enabled' : 'Disabled'} IPv4 API whitelisting`,
+            `${enabled ? 'Enabled' : 'Disabled'} IP API whitelisting`,
             req
         );
 
         return res.status(200).json({
             success: true,
-            message: enabled ? 'IPv4 whitelisting enabled for API requests' : 'IPv4 whitelisting disabled',
+            message: enabled
+                ? user.whitelistedIps.length === 0
+                    ? 'IP whitelisting enabled — all API key requests are blocked until you add an IP'
+                    : 'IP whitelisting enabled for API requests'
+                : 'IP whitelisting disabled',
             ipWhitelistEnabled: user.ipWhitelistEnabled,
             whitelistedIps: user.whitelistedIps,
         });
@@ -289,27 +286,22 @@ export const removeWhitelistedIp = async (req, res) => {
             (entry) => String(entry._id) !== String(target._id)
         );
 
-        let autoDisabled = false;
-        if (user.whitelistedIps.length === 0 && user.ipWhitelistEnabled) {
-            user.ipWhitelistEnabled = false;
-            autoDisabled = true;
-        }
-
         await user.save();
 
         logActivity(
             req.user._id,
             'settings_update',
-            `Removed whitelisted IPv4 ${target.ip}`,
+            `Removed whitelisted IP ${target.ip}`,
             req
         );
 
+        const stillEnforcing = Boolean(user.ipWhitelistEnabled);
         return res.status(200).json({
             success: true,
-            message: autoDisabled
-                ? `Removed ${target.ip}. IP whitelisting was automatically disabled since no IPs remain.`
+            message: stillEnforcing && user.whitelistedIps.length === 0
+                ? `Removed ${target.ip}. Enforcement is still ON — API requests are now blocked until you add an IP or disable protection.`
                 : `Removed ${target.ip} from whitelist`,
-            ipWhitelistEnabled: Boolean(user.ipWhitelistEnabled),
+            ipWhitelistEnabled: stillEnforcing,
             whitelistedIps: user.whitelistedIps,
         });
     } catch (error) {
