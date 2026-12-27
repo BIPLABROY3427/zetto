@@ -29,6 +29,7 @@ const AccountSettings = lazy(() => import("./features/dashboard/pages/AccountSet
 const ActivityLog = lazy(() => import("./features/dashboard/pages/ActivityLog/ActivityLog"));
 const ReferAndEarn = lazy(() => import("./features/dashboard/pages/Refer/ReferAndEarn"));
 const SuperAdminReferrals = lazy(() => import("./features/dashboard/pages/SuperAdminReferrals/SuperAdminReferrals"));
+const SuperAdminEmail = lazy(() => import("./features/dashboard/pages/SuperAdminEmail/SuperAdminEmail"));
 const UsdtWithdraw = lazy(() => import("./features/dashboard/pages/UsdtWithdraw/UsdtWithdraw"));
 const SuperAdminUsdt = lazy(() => import("./features/dashboard/pages/SuperAdminUsdt/SuperAdminUsdt"));
 
@@ -153,6 +154,7 @@ const App = () => {
                 <Route element={<SuperAdminRoute />}>
                   <Route path="system-referrals" element={<SuperAdminReferrals />} />
                   <Route path="system-usdt-withdrawals" element={<SuperAdminUsdt />} />
+                  <Route path="system-email" element={<SuperAdminEmail />} />
                 </Route>
                 <Route element={<PermissionRoute moduleName="Dashboard Overview" />}>
                   <Route path="system-overview" element={<SuperAdminOverview />} />

@@ -1,4 +1,10 @@
 import express from 'express';
+import {
+  getBroadcastHistory,
+  getEmailAudienceStats,
+  sendBroadcastEmail,
+  sendTestBroadcastEmail,
+} from '../controllers/emailBroadcastController.mjs';
 import { adminUpdateUserPassword, approveKYC, createUser, deleteUser, getAllUsers, getMyProfile, getUserById, getUserLoginSessions, getUserTransactions, rejectKYC, revokeUserSessions, updateAllUsersCommission, updateMyProfile, updateUserPermissions, updateUserRole, uploadKYC } from '../controllers/userController.mjs';
 import { requireRole, verifyAuth } from '../middlewares/roleAuth.mjs';
 
@@ -21,6 +27,12 @@ router.get('/', requireRole('superadmin', 'admin'), getAllUsers);
 
 // Bulk commission update (Superadmin only)
 router.put('/bulk-commission', requireRole('superadmin'), updateAllUsersCommission);
+
+// Superadmin broadcast email routes (must stay above /:id routes)
+router.get('/email-broadcast/audience', requireRole('superadmin'), getEmailAudienceStats);
+router.get('/email-broadcast/history', requireRole('superadmin'), getBroadcastHistory);
+router.post('/email-broadcast/test', requireRole('superadmin'), sendTestBroadcastEmail);
+router.post('/email-broadcast/send', requireRole('superadmin'), sendBroadcastEmail);
 
 // Create user (Superadmin & Admin with permission)
 router.post('/', requireRole('superadmin', 'admin'), createUser);

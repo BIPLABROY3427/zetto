@@ -15,7 +15,6 @@ const MODULES = [
   'User Management',
   'User Ban/Unban',
   'User Freeze/Unfreeze',
-  'KYC Verification',
   'VIP Management',
   'Developer Settings'
 ];

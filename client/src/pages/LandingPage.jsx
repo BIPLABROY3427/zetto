@@ -129,7 +129,7 @@ const LandingPage = () => {
               </Link>
             </div>
             <div className="lp-hero-trust">
-              {['Instant KYC', 'No Setup Fee', 'Live Webhooks', '24/7 Support'].map(t => (
+              {['Instant Onboarding', 'No Setup Fee', 'Live Webhooks', '24/7 Support'].map(t => (
                 <span key={t} className="lp-trust-chip">
                   <FiCheckCircle className="lp-trust-icon" /> {t}
                 </span>

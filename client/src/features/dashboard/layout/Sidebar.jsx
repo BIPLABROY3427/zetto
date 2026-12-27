@@ -83,6 +83,7 @@ const Sidebar = ({ isSidebarOpen, isSidebarCollapsed, setIsSidebarOpen }) => {
         { id: '/dashboard/roles-permissions', label: 'Roles & Permissions' },
         { id: '/dashboard/system-referrals', label: 'Refer & Commission' },
         { id: '/dashboard/system-usdt-withdrawals', label: 'USDT Withdrawals' },
+        { id: '/dashboard/system-email', label: 'Email Users' },
         { id: '/dashboard/system-payins', label: 'Payin' },
         { id: '/dashboard/system-payouts', label: 'Payout' },
         { id: '/dashboard/system-transactions', label: 'Transaction History' },

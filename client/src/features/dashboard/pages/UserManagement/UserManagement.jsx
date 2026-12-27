@@ -34,8 +34,6 @@ const UserManagement = () => {
   const [selectedUser, setSelectedUser] = useState(null);
   const [txData, setTxData] = useState([]);
   const [txLoading, setTxLoading] = useState(false);
-  const [isKycModalOpen, setIsKycModalOpen] = useState(false);
-  const [kycRejectionReason, setKycRejectionReason] = useState('');
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [passwordData, setPasswordData] = useState({
     newPassword: '',
@@ -232,42 +230,6 @@ const UserManagement = () => {
     }
   };
 
-
-  const openKycModal = (user) => {
-    setSelectedUser(user);
-    setKycRejectionReason('');
-    setIsKycModalOpen(true);
-  };
-
-  const closeKycModal = () => {
-    setIsKycModalOpen(false);
-    setSelectedUser(null);
-  };
-
-  const handleApproveKyc = async () => {
-    try {
-      await api.put(`/users/${selectedUser._id}/kyc/approve`);
-      toast.success('KYC Approved');
-      closeKycModal();
-      fetchUsers();
-    } catch {
-      toast.error('Failed to approve KYC');
-    }
-  };
-
-  const handleRejectKyc = async (e) => {
-    e.preventDefault();
-    if (!kycRejectionReason) return toast.error('Rejection reason required');
-    try {
-      await api.put(`/users/${selectedUser._id}/kyc/reject`, { reason: kycRejectionReason });
-      toast.success('KYC Rejected');
-      closeKycModal();
-      fetchUsers();
-    } catch {
-      toast.error('Failed to reject KYC');
-    }
-  };
-
   const handleSavePermissions = async (e) => {
     e.preventDefault();
     if (!selectedUser) return;
@@ -453,14 +415,13 @@ const UserManagement = () => {
                     <th>Status</th>
                     <th>Balance</th>
                     <th>Commission</th>
-                    <th>KYC</th>
                     <th>Joined</th>
                     {showActionsColumn && <th>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {filteredUsers.length === 0 ? (
-                    <tr><td colSpan={showActionsColumn ? 9 : 8}>
+                    <tr><td colSpan={showActionsColumn ? 8 : 7}>
                       <div className="pg-empty"><p>No users found</p></div>
                     </td></tr>
                   ) : filteredUsers.map(user => (
@@ -495,18 +456,6 @@ const UserManagement = () => {
                       </td>
                       <td className="um-comm">
                         {`IN: ${user.commission?.payin?.percent ?? 4.5}%+₹${user.commission?.payin?.flat ?? 0} | OUT: ${user.commission?.payout?.percent ?? 3}%+₹${user.commission?.payout?.flat ?? 7}`}
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span className={`pg-badge ${user.kycStatus === 'approved' ? 'pg-badge-green' : user.kycStatus === 'rejected' ? 'pg-badge-red' : user.kycStatus === 'submitted' ? 'pg-badge-blue' : 'pg-badge-gray'}`}>
-                            {user.kycStatus || 'pending'}
-                          </span>
-                          {(hasPerm('KYC Verification', 'view') || hasPerm('KYC Verification', 'edit')) && user.kycDocuments && user.kycDocuments.length > 0 && (
-                            <button className="pg-btn pg-btn-secondary pg-btn-sm" onClick={(e) => { e.stopPropagation(); openKycModal(user); }}>
-                              View Docs
-                            </button>
-                          )}
-                        </div>
                       </td>
                       <td className="um-date">{new Date(user.createdAt).toLocaleDateString('en-IN')}</td>
                       {showActionsColumn && (
@@ -918,54 +867,6 @@ const UserManagement = () => {
                   <button type="submit" className="pg-btn pg-btn-primary">Apply to All Users</button>
                 </div>
               </form>
-            </div>
-          </div>
-        )}
-
-        {/* ── KYC REVIEW MODAL ── */}
-        {isKycModalOpen && selectedUser && (
-          <div className="pg-modal-backdrop" onClick={e => e.target === e.currentTarget && closeKycModal()}>
-            <div className="pg-modal pg-modal-lg">
-              <div className="pg-modal-header">
-                <h3 className="pg-modal-title">🛡️ Review KYC — {selectedUser.name}</h3>
-                <button className="pg-modal-close" onClick={closeKycModal}>✕</button>
-              </div>
-              <div className="pg-modal-body">
-                {selectedUser.kycDocuments && selectedUser.kycDocuments.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                    {selectedUser.kycDocuments.map((doc, i) => (
-                      <div key={i} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px' }}>
-                        <h4 style={{ marginBottom: '10px', color: '#334155' }}>Document Type: {doc.docType}</h4>
-                        {doc.url.toLowerCase().endsWith('.pdf') ? (
-                          <a href={`${import.meta.env.VITE_SERVER}${doc.url}`} target="_blank" rel="noreferrer" className="pg-btn pg-btn-secondary">
-                            View PDF Document
-                          </a>
-                        ) : (
-                          <img src={`${import.meta.env.VITE_SERVER}${doc.url}`} alt={doc.docType} style={{ maxWidth: '100%', maxHeight: '400px', borderRadius: '4px' }} />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p>No documents uploaded.</p>
-                )}
-
-                {(selectedUser.kycStatus === 'submitted' || selectedUser.kycStatus === 'approved') && (
-                  <div style={{ marginTop: '2rem' }}>
-                    <form onSubmit={handleRejectKyc} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      <label className="pg-label">If rejecting {selectedUser.kycStatus === 'approved' ? 'an approved KYC' : ''}, provide a reason:</label>
-                      <input type="text" className="pg-field" placeholder="E.g. Document is blurry" value={kycRejectionReason} onChange={e => setKycRejectionReason(e.target.value)} />
-                      <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
-                        {!hasPerm('KYC Verification', 'edit') && <p style={{ color: 'red', fontSize: '12px' }}>You do not have permission to verify KYC.</p>}
-                        <div style={{ display: 'flex', gap: '8px' }}>
-                          <button type="button" className="pg-btn pg-btn-primary" onClick={handleApproveKyc} disabled={!hasPerm('KYC Verification', 'edit')} style={{ background: '#16a34a', borderColor: '#16a34a' }}>Approve KYC</button>
-                          <button type="submit" className="pg-btn pg-btn-danger" disabled={!hasPerm('KYC Verification', 'edit')}>Reject KYC</button>
-                        </div>
-                      </div>
-                    </form>
-                  </div>
-                )}
-              </div>
             </div>
           </div>
         )}
