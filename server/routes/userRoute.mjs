@@ -5,6 +5,12 @@ import {
   sendBroadcastEmail,
   sendTestBroadcastEmail,
 } from '../controllers/emailBroadcastController.mjs';
+import {
+  adminAddUserIpWhitelist,
+  adminGetUserIpWhitelist,
+  adminRemoveUserIpWhitelist,
+  adminToggleUserIpWhitelist,
+} from '../controllers/settingsController.mjs';
 import { adminUpdateUserPassword, approveKYC, createUser, deleteUser, getAllUsers, getMyProfile, getUserById, getUserLoginSessions, getUserTransactions, rejectKYC, revokeUserSessions, updateAllUsersCommission, updateMyProfile, updateUserPermissions, updateUserRole, uploadKYC } from '../controllers/userController.mjs';
 import { requireRole, verifyAuth } from '../middlewares/roleAuth.mjs';
 
@@ -57,6 +63,12 @@ router.get('/:id/sessions', requireRole('superadmin', 'admin'), getUserLoginSess
 
 // Revoke one or all active user login sessions
 router.delete('/:id/sessions', requireRole('superadmin', 'admin'), revokeUserSessions);
+
+// Admin user IP whitelist management
+router.get('/:id/ip-whitelist', requireRole('superadmin', 'admin'), adminGetUserIpWhitelist);
+router.post('/:id/ip-whitelist', requireRole('superadmin', 'admin'), adminAddUserIpWhitelist);
+router.put('/:id/ip-whitelist/toggle', requireRole('superadmin', 'admin'), adminToggleUserIpWhitelist);
+router.delete('/:id/ip-whitelist/:ipId', requireRole('superadmin', 'admin'), adminRemoveUserIpWhitelist);
 
 // Get single user details by ID (Superadmin and Admin can view)
 router.get('/:id', requireRole('superadmin', 'admin'), getUserById);

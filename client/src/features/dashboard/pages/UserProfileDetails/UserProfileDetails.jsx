@@ -3,13 +3,20 @@ import {
   FiArrowDownLeft,
   FiArrowLeft,
   FiArrowUpRight,
+  FiCheck,
   FiClock,
+  FiCopy,
   FiDollarSign,
+  FiEye,
+  FiEyeOff,
   FiGlobe,
+  FiKey,
   FiLogOut,
   FiMonitor,
+  FiPlus,
   FiSettings,
   FiShield,
+  FiTrash2,
   FiUser
 } from 'react-icons/fi';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -79,6 +86,18 @@ const UserProfileDetails = () => {
   const [sessionPagination, setSessionPagination] = useState(null);
   const [revokingKey, setRevokingKey] = useState('');
 
+  // API Key & IP Whitelist state
+  const [showApiKey, setShowApiKey] = useState(true);
+  const [copiedKeyField, setCopiedKeyField] = useState('');
+  const [ipWhitelistEnabled, setIpWhitelistEnabled] = useState(false);
+  const [whitelistedIps, setWhitelistedIps] = useState([]);
+  const [lastBlockedApiIp, setLastBlockedApiIp] = useState('');
+  const [lastBlockedApiIpAt, setLastBlockedApiIpAt] = useState(null);
+  const [ipInput, setIpInput] = useState('');
+  const [ipLabel, setIpLabel] = useState('');
+  const [ipSubmitting, setIpSubmitting] = useState(false);
+  const [ipToggling, setIpToggling] = useState(false);
+
   useEffect(() => {
     if (!id) return;
     const load = async () => {
@@ -88,6 +107,10 @@ const UserProfileDetails = () => {
         const res = await api.get(`/users/${id}`);
         if (res.data?.user) {
           setUser(res.data.user);
+          setIpWhitelistEnabled(Boolean(res.data.user.ipWhitelistEnabled));
+          setWhitelistedIps(res.data.user.whitelistedIps || []);
+          setLastBlockedApiIp(res.data.user.lastBlockedApiIp || '');
+          setLastBlockedApiIpAt(res.data.user.lastBlockedApiIpAt || null);
           return;
         }
         if (res.data?.data) {
@@ -183,6 +206,97 @@ const UserProfileDetails = () => {
       toast.error(err.response?.data?.message || 'Failed to revoke session');
     } finally {
       setRevokingKey('');
+    }
+  };
+
+  const handleCopySecret = (val, field) => {
+    if (!val) return;
+    navigator.clipboard.writeText(val);
+    setCopiedKeyField(field);
+    toast.success('Copied to clipboard');
+    setTimeout(() => setCopiedKeyField(''), 1800);
+  };
+
+  const syncWhitelistState = (data) => {
+    setIpWhitelistEnabled(Boolean(data.ipWhitelistEnabled));
+    setWhitelistedIps(data.whitelistedIps || []);
+    if (data.lastBlockedApiIp !== undefined) setLastBlockedApiIp(data.lastBlockedApiIp || '');
+    if (data.lastBlockedApiIpAt !== undefined) setLastBlockedApiIpAt(data.lastBlockedApiIpAt || null);
+  };
+
+  const handleToggleUserIpWhitelist = async () => {
+    if (!canManageSessions || ipToggling) return;
+    try {
+      setIpToggling(true);
+      const { data } = await api.put(`/users/${id}/ip-whitelist/toggle`, {
+        enabled: !ipWhitelistEnabled,
+      });
+      if (data?.success) {
+        syncWhitelistState(data);
+        toast.success(data.message);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update IP whitelist status');
+    } finally {
+      setIpToggling(false);
+    }
+  };
+
+  const handleAddUserIp = async (ipValue, labelValue) => {
+    if (!canManageSessions || ipSubmitting) return false;
+    const cleanIp = String(ipValue || '').trim().replace(/^::ffff:/i, '');
+    if (!cleanIp) {
+      toast.error('Enter a valid IPv4 or IPv6 address');
+      return false;
+    }
+    try {
+      setIpSubmitting(true);
+      const shouldAutoEnable = whitelistedIps.length === 0 && !ipWhitelistEnabled;
+      const { data } = await api.post(`/users/${id}/ip-whitelist`, {
+        ip: cleanIp,
+        label: String(labelValue || '').trim(),
+        enable: shouldAutoEnable,
+      });
+      if (data?.success) {
+        syncWhitelistState(data);
+        toast.success(data.message || 'IP whitelisted');
+        return true;
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to whitelist IP');
+    } finally {
+      setIpSubmitting(false);
+    }
+    return false;
+  };
+
+  const handleSubmitUserIpForm = async (e) => {
+    e.preventDefault();
+    const ok = await handleAddUserIp(ipInput, ipLabel);
+    if (ok) {
+      setIpInput('');
+      setIpLabel('');
+    }
+  };
+
+  const handleRemoveUserIp = async (entry) => {
+    if (!canManageSessions) return;
+    const ok = await confirm({
+      title: 'Remove Whitelisted IP?',
+      message: `API calls from ${entry.ip} for ${user.name} will be blocked if IP whitelisting is active.`,
+      confirmText: 'Remove IP',
+      cancelText: 'Cancel',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      const { data } = await api.delete(`/users/${id}/ip-whitelist/${entry._id}`);
+      if (data?.success) {
+        syncWhitelistState(data);
+        toast.success(data.message);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to remove IP');
     }
   };
 
@@ -302,6 +416,193 @@ const UserProfileDetails = () => {
               </div>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* Secret API Key & User IP Whitelisting */}
+      <div className="pg-card">
+        <div className="pg-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          <h4 className="pg-card-title">
+            <span className="pg-card-title-icon"><FiKey /></span>
+            API Secret Key &amp; IP Whitelisting
+          </h4>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span className={`pg-status ${ipWhitelistEnabled ? 'pg-status-completed' : 'pg-status-pending'}`}>
+              {ipWhitelistEnabled ? 'IP Whitelist Active' : 'IP Protection Off'}
+            </span>
+            {canManageSessions && (
+              <button
+                type="button"
+                className={`pg-btn pg-btn-sm ${ipWhitelistEnabled ? 'pg-btn-secondary' : 'pg-btn-primary'}`}
+                onClick={handleToggleUserIpWhitelist}
+                disabled={ipToggling}
+              >
+                {ipToggling ? 'Updating...' : ipWhitelistEnabled ? 'Disable Whitelist' : 'Enable Whitelist'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="pg-card-body upd-api-body">
+          <div className="upd-api-secrets-grid">
+            <div className="upd-secret-box">
+              <div className="upd-secret-label">Secret API Key (`x-api-key`)</div>
+              <div className="upd-secret-row">
+                <code className="upd-secret-code">
+                  {user.apiKey
+                    ? showApiKey
+                      ? user.apiKey
+                      : '•'.repeat(Math.max(12, user.apiKey.length))
+                    : 'Not generated yet'}
+                </code>
+                {user.apiKey && (
+                  <div className="upd-secret-actions">
+                    <button
+                      type="button"
+                      className="upd-icon-btn"
+                      title={showApiKey ? 'Hide API Key' : 'Show API Key'}
+                      onClick={() => setShowApiKey((v) => !v)}
+                    >
+                      {showApiKey ? <FiEyeOff /> : <FiEye />}
+                    </button>
+                    <button
+                      type="button"
+                      className="upd-icon-btn"
+                      title="Copy API Key"
+                      onClick={() => handleCopySecret(user.apiKey, 'apiKey')}
+                    >
+                      {copiedKeyField === 'apiKey' ? <FiCheck /> : <FiCopy />}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="upd-secret-box">
+              <div className="upd-secret-label">Webhook Secret &amp; Callback</div>
+              <div className="upd-secret-row">
+                <code className="upd-secret-code">
+                  {user.webhookSecret || 'Not generated'}
+                </code>
+                {user.webhookSecret && (
+                  <button
+                    type="button"
+                    className="upd-icon-btn"
+                    title="Copy Webhook Secret"
+                    onClick={() => handleCopySecret(user.webhookSecret, 'webhookSecret')}
+                  >
+                    {copiedKeyField === 'webhookSecret' ? <FiCheck /> : <FiCopy />}
+                  </button>
+                )}
+              </div>
+              <div className="upd-callback-url">
+                Callback URL: <span>{user.callbackUrl || 'Not configured'}</span>
+              </div>
+            </div>
+          </div>
+
+          {lastBlockedApiIp && !whitelistedIps.some((w) => w.ip === lastBlockedApiIp) && (
+            <div className="upd-blocked-banner">
+              <div>
+                <strong>Last Blocked API Request IP:</strong>{' '}
+                <code>{lastBlockedApiIp}</code>
+                {lastBlockedApiIpAt && (
+                  <span className="upd-blocked-time">
+                    {' '}({new Date(lastBlockedApiIpAt).toLocaleString('en-IN')})
+                  </span>
+                )}
+              </div>
+              {canManageSessions && (
+                <button
+                  type="button"
+                  className="pg-btn pg-btn-primary pg-btn-sm"
+                  disabled={ipSubmitting}
+                  onClick={() => handleAddUserIp(lastBlockedApiIp, 'Auto-detected Blocked IP')}
+                >
+                  <FiPlus /> Whitelist Blocked IP
+                </button>
+              )}
+            </div>
+          )}
+
+          {canManageSessions && (
+            <form onSubmit={handleSubmitUserIpForm} className="upd-ip-form">
+              <input
+                type="text"
+                className="pg-field upd-ip-input"
+                placeholder="Enter IPv4 / IPv6 (e.g. 203.0.113.25)"
+                value={ipInput}
+                onChange={(e) => setIpInput(e.target.value)}
+                required
+              />
+              <input
+                type="text"
+                className="pg-field"
+                placeholder="Label (optional, e.g. Game Server)"
+                maxLength={50}
+                value={ipLabel}
+                onChange={(e) => setIpLabel(e.target.value)}
+              />
+              <button type="submit" className="pg-btn pg-btn-primary" disabled={ipSubmitting}>
+                <FiPlus /> {ipSubmitting ? 'Adding...' : 'Add Whitelist IP'}
+              </button>
+            </form>
+          )}
+        </div>
+
+        <div className="pg-table-wrap">
+          {whitelistedIps.length === 0 ? (
+            <div className="pg-empty" style={{ padding: '1.25rem' }}>
+              <p>No whitelisted IPs for this user yet.</p>
+            </div>
+          ) : (
+            <table className="pg-table">
+              <thead>
+                <tr>
+                  <th>Whitelisted IP</th>
+                  <th>Label</th>
+                  <th>Added On</th>
+                  <th>Status</th>
+                  {canManageSessions && <th>Action</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {whitelistedIps.map((entry) => (
+                  <tr key={entry._id || entry.ip}>
+                    <td>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <code className="upd-session-code">{entry.ip}</code>
+                        <button
+                          type="button"
+                          className="upd-icon-btn"
+                          title="Copy IP"
+                          onClick={() => handleCopySecret(entry.ip, `ip-${entry._id || entry.ip}`)}
+                        >
+                          {copiedKeyField === `ip-${entry._id || entry.ip}` ? <FiCheck /> : <FiCopy />}
+                        </button>
+                      </div>
+                    </td>
+                    <td>{entry.label || '—'}</td>
+                    <td style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                      {entry.addedAt ? new Date(entry.addedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—'}
+                    </td>
+                    <td><span className="pg-status pg-status-completed">Allowed</span></td>
+                    {canManageSessions && (
+                      <td>
+                        <button
+                          type="button"
+                          className="pg-btn pg-btn-danger pg-btn-sm"
+                          onClick={() => handleRemoveUserIp(entry)}
+                        >
+                          <FiTrash2 /> Remove
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 

@@ -105,6 +105,136 @@
 }
 
 @media (max-width: 900px) { .upd-info-grid { grid-template-columns: 1fr; } }
+
+.upd-api-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.upd-api-secrets-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.upd-secret-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.upd-secret-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.upd-secret-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.upd-secret-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #0f172a;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  word-break: break-all;
+  flex: 1;
+}
+
+.upd-secret-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.upd-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.upd-icon-btn:hover {
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+.upd-callback-url {
+  font-size: 0.78rem;
+  color: #64748b;
+  word-break: break-all;
+}
+
+.upd-callback-url span {
+  color: #0f172a;
+  font-weight: 500;
+}
+
+.upd-blocked-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 0.84rem;
+}
+
+.upd-blocked-banner code {
+  background: #fef3c7;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.upd-blocked-time {
+  font-size: 0.76rem;
+  color: #b45309;
+}
+
+.upd-ip-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.upd-ip-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@media (max-width: 900px) {
+  .upd-api-secrets-grid,
+  .upd-ip-form {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 640px) {
   .upd-header-card { flex-direction: column; align-items: flex-start; }
   .upd-session-item { flex-direction: column; align-items: flex-start; }
