@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import bcrypt from 'bcrypt';
 import mongoose from 'mongoose';
 
@@ -62,7 +63,7 @@ const userSchema = new mongoose.Schema(
     ],
     kycRejectionReason: { type: String, default: '' },
     // --- Merchant specific fields ---
-    apiKey: { type: String, default: '' },
+    apiKey: { type: String, default: () => crypto.randomBytes(8).toString('hex') },
     ipWhitelistEnabled: { type: Boolean, default: false },
     whitelistedIps: [
       {

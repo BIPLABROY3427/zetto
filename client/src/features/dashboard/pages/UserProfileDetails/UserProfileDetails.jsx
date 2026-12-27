@@ -88,6 +88,7 @@ const UserProfileDetails = () => {
 
   // API Key & IP Whitelist state
   const [showApiKey, setShowApiKey] = useState(true);
+  const [generatingApiKey, setGeneratingApiKey] = useState(false);
   const [copiedKeyField, setCopiedKeyField] = useState('');
   const [ipWhitelistEnabled, setIpWhitelistEnabled] = useState(false);
   const [whitelistedIps, setWhitelistedIps] = useState([]);
@@ -215,6 +216,23 @@ const UserProfileDetails = () => {
     setCopiedKeyField(field);
     toast.success('Copied to clipboard');
     setTimeout(() => setCopiedKeyField(''), 1800);
+  };
+
+  const handleGenerateUserApiKey = async () => {
+    if (!canManageSessions || generatingApiKey) return;
+    try {
+      setGeneratingApiKey(true);
+      const { data } = await api.post(`/users/${id}/apikey/generate`);
+      if (data?.activeApiKey) {
+        setUser((prev) => (prev ? { ...prev, apiKey: data.activeApiKey } : prev));
+        setShowApiKey(true);
+        toast.success(data.message || 'Secret API Key generated');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to generate API Key');
+    } finally {
+      setGeneratingApiKey(false);
+    }
   };
 
   const syncWhitelistState = (data) => {
@@ -455,7 +473,7 @@ const UserProfileDetails = () => {
                       : '•'.repeat(Math.max(12, user.apiKey.length))
                     : 'Not generated yet'}
                 </code>
-                {user.apiKey && (
+                {user.apiKey ? (
                   <div className="upd-secret-actions">
                     <button
                       type="button"
@@ -474,6 +492,17 @@ const UserProfileDetails = () => {
                       {copiedKeyField === 'apiKey' ? <FiCheck /> : <FiCopy />}
                     </button>
                   </div>
+                ) : (
+                  canManageSessions && (
+                    <button
+                      type="button"
+                      className="pg-btn pg-btn-primary pg-btn-sm"
+                      onClick={handleGenerateUserApiKey}
+                      disabled={generatingApiKey}
+                    >
+                      <FiKey /> {generatingApiKey ? 'Generating...' : 'Generate API Key'}
+                    </button>
+                  )
                 )}
               </div>
             </div>

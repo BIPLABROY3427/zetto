@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import User from '../models/User.mjs';
 import ActivityLog from '../models/ActivityLog.mjs';
 import jwt from 'jsonwebtoken';
@@ -177,6 +178,7 @@ export const verifySignupOtp = async (req, res) => {
       email: storedData.email,
       password: storedData.password,
       role: assignRole,
+      apiKey: crypto.randomBytes(8).toString('hex'),
       referralCode: userReferralCode,
       referredBy: storedData.referredBy || null,
     });

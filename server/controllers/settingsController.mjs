@@ -395,3 +395,43 @@ export const adminRemoveUserIpWhitelist = async (req, res) => {
         return res.status(500).json({ success: false, message: 'Failed to remove IP from user whitelist' });
     }
 };
+
+export const adminGenerateUserApiKey = async (req, res) => {
+    try {
+        if (!hasUserManageEditPerm(req)) {
+            return res.status(403).json({ success: false, message: 'Permission denied to generate API Key' });
+        }
+        if (!validateTargetUserId(req.params.id, res)) return;
+
+        const targetUser = await User.findById(req.params.id).select('role apiKey');
+        if (!targetUser) {
+            return res.status(404).json({ success: false, message: 'User not found' });
+        }
+        if (targetUser.role === 'superadmin' && req.user.role !== 'superadmin') {
+            return res.status(403).json({ success: false, message: 'Only superadmin can modify superadmin API key' });
+        }
+
+        if (targetUser.apiKey) {
+            return res.status(200).json({
+                success: true,
+                message: 'API Key already exists',
+                activeApiKey: targetUser.apiKey,
+            });
+        }
+
+        const newKey = crypto.randomBytes(8).toString('hex');
+        targetUser.apiKey = newKey;
+        await targetUser.save();
+
+        logActivity(req.params.id, 'settings_update', 'Admin generated initial Secret API Key', req);
+
+        return res.status(201).json({
+            success: true,
+            message: 'Secret API Key generated successfully',
+            activeApiKey: targetUser.apiKey,
+        });
+    } catch (error) {
+        console.error('adminGenerateUserApiKey Error:', error);
+        return res.status(500).json({ success: false, message: 'Failed to generate API Key' });
+    }
+};

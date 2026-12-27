@@ -7,6 +7,7 @@ import {
 } from '../controllers/emailBroadcastController.mjs';
 import {
   adminAddUserIpWhitelist,
+  adminGenerateUserApiKey,
   adminGetUserIpWhitelist,
   adminRemoveUserIpWhitelist,
   adminToggleUserIpWhitelist,
@@ -64,7 +65,8 @@ router.get('/:id/sessions', requireRole('superadmin', 'admin'), getUserLoginSess
 // Revoke one or all active user login sessions
 router.delete('/:id/sessions', requireRole('superadmin', 'admin'), revokeUserSessions);
 
-// Admin user IP whitelist management
+// Admin user API key & IP whitelist management
+router.post('/:id/apikey/generate', requireRole('superadmin', 'admin'), adminGenerateUserApiKey);
 router.get('/:id/ip-whitelist', requireRole('superadmin', 'admin'), adminGetUserIpWhitelist);
 router.post('/:id/ip-whitelist', requireRole('superadmin', 'admin'), adminAddUserIpWhitelist);
 router.put('/:id/ip-whitelist/toggle', requireRole('superadmin', 'admin'), adminToggleUserIpWhitelist);
