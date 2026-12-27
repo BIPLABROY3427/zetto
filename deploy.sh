@@ -378,7 +378,11 @@ done
 if [ "$PORT_READY" -ne 1 ]; then
     echo "❌ Backend is NOT running on port $BACKEND_PORT"
     echo "📜 --- BACKEND CRASH LOGS ---"
-    cat "$BACKEND_PATH/backend.log" || true
+    if [ -f "/www/wwwlogs/nodejs/zetto.log" ]; then
+        tail -n 60 "/www/wwwlogs/nodejs/zetto.log" || true
+    elif [ -f "$BACKEND_PATH/backend.log" ]; then
+        tail -n 60 "$BACKEND_PATH/backend.log" || true
+    fi
     echo "-----------------------------"
     exit 1
 fi
