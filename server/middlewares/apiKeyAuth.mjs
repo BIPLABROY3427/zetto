@@ -1,4 +1,5 @@
 import User from '../models/User.mjs';
+import { isMerchantIpAllowed } from '../utils/ipHelper.mjs';
 
 
 export const apiKeyAuth = async (req, res, next) => {
@@ -21,6 +22,15 @@ export const apiKeyAuth = async (req, res, next) => {
     // ─── SECURITY: Block deactivated/banned merchants ────────────────────────
     if (merchant.isActive === false) {
       return res.status(403).json({ success: false, message: 'Merchant account is deactivated. Contact support.' });
+    }
+
+    // ─── SECURITY: Enforce IPv4 Whitelist for x-api-key calls ────────────────
+    const ipCheck = isMerchantIpAllowed(merchant, req);
+    if (!ipCheck.allowed) {
+      return res.status(403).json({
+        success: false,
+        message: `Access denied: Request IP (${ipCheck.clientIp || 'unknown'}) is not whitelisted`,
+      });
     }
 
     // Attach user payload to req object for controllers to use downstream

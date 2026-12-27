@@ -10,8 +10,12 @@ import {
   syncTransactionStatus,
 } from '../controllers/dashboardController.mjs';
 import {
+  addWhitelistedIp,
+  getIpWhitelist,
+  removeWhitelistedIp,
   resetApiKey,
   resetWebhookSecret,
+  toggleIpWhitelist,
   updateWebhooks,
 } from '../controllers/settingsController.mjs';
 import {
@@ -47,5 +51,9 @@ router.get("/admin/analytics", verifyAuth, requireRole('superadmin', 'admin'), g
 router.put("/settings/webhooks", verifyAuth, updateWebhooks);
 router.post("/settings/apikey/reset", verifyAuth, resetApiKey);
 router.post('/settings/webhook-secret/reset', verifyAuth, resetWebhookSecret);
+router.get('/settings/ip-whitelist', verifyAuth, getIpWhitelist);
+router.post('/settings/ip-whitelist', verifyAuth, addWhitelistedIp);
+router.put('/settings/ip-whitelist/toggle', verifyAuth, toggleIpWhitelist);
+router.delete('/settings/ip-whitelist/:ipId', verifyAuth, removeWhitelistedIp);
 
 export default router;

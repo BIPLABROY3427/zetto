@@ -71,6 +71,7 @@ const Sidebar = ({ isSidebarOpen, isSidebarCollapsed, setIsSidebarOpen }) => {
     },
     { id: '/dashboard/usdt-withdraw', label: 'USDT Withdraw', icon: FiDollarSign, color: 'icon-emerald' },
     { id: '/dashboard/refer', label: 'Refer & Earn', icon: FiGift, color: 'icon-purple' },
+    { id: '/dashboard/ip-whitelist', label: 'IP Whitelisting', icon: FiShield, color: 'icon-emerald' },
     { id: '/dashboard/api-docs', label: 'Developer API', icon: FiCode, color: 'icon-cyan' },
   ];
 

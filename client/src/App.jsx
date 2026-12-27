@@ -30,6 +30,7 @@ const ActivityLog = lazy(() => import("./features/dashboard/pages/ActivityLog/Ac
 const ReferAndEarn = lazy(() => import("./features/dashboard/pages/Refer/ReferAndEarn"));
 const SuperAdminReferrals = lazy(() => import("./features/dashboard/pages/SuperAdminReferrals/SuperAdminReferrals"));
 const SuperAdminEmail = lazy(() => import("./features/dashboard/pages/SuperAdminEmail/SuperAdminEmail"));
+const IpWhitelist = lazy(() => import("./features/dashboard/pages/IpWhitelist/IpWhitelist"));
 const UsdtWithdraw = lazy(() => import("./features/dashboard/pages/UsdtWithdraw/UsdtWithdraw"));
 const SuperAdminUsdt = lazy(() => import("./features/dashboard/pages/SuperAdminUsdt/SuperAdminUsdt"));
 
@@ -142,6 +143,7 @@ const App = () => {
 
               <Route path="usdt-withdraw" element={<UsdtWithdraw />} />
               <Route path="refer" element={<ReferAndEarn />} />
+              <Route path="ip-whitelist" element={<IpWhitelist />} />
               <Route path="api-docs" element={<ApiDocumentation />} />
 
               {/* ADMIN / SUPERADMIN ROUTES */}

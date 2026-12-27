@@ -63,6 +63,14 @@ const userSchema = new mongoose.Schema(
     kycRejectionReason: { type: String, default: '' },
     // --- Merchant specific fields ---
     apiKey: { type: String, default: '' },
+    ipWhitelistEnabled: { type: Boolean, default: false },
+    whitelistedIps: [
+      {
+        ip: { type: String, required: true, trim: true },
+        label: { type: String, trim: true, default: '' },
+        addedAt: { type: Date, default: Date.now },
+      }
+    ],
     businessName: { type: String, trim: true, default: '' },
     website: { type: String, trim: true, default: '' },
     phoneNumber: { type: String, trim: true, default: '' },
