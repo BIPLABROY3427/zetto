@@ -1,5 +1,5 @@
 import User from '../models/User.mjs';
-import { isMerchantIpAllowed } from '../utils/ipHelper.mjs';
+import { buildIpDeniedMessage, isMerchantIpAllowed } from '../utils/ipHelper.mjs';
 
 
 export const apiKeyAuth = async (req, res, next) => {
@@ -29,7 +29,7 @@ export const apiKeyAuth = async (req, res, next) => {
     if (!ipCheck.allowed) {
       return res.status(403).json({
         success: false,
-        message: `Access denied: Request IP (${ipCheck.clientIp || 'unknown'}) is not whitelisted`,
+        message: buildIpDeniedMessage(ipCheck),
       });
     }
 

@@ -25,6 +25,8 @@ const IpWhitelist = () => {
   const [ipWhitelistEnabled, setIpWhitelistEnabled] = useState(false);
   const [whitelistedIps, setWhitelistedIps] = useState([]);
   const [currentIp, setCurrentIp] = useState('');
+  const [rawDetectedIp, setRawDetectedIp] = useState('');
+  const [isIpv6Detected, setIsIpv6Detected] = useState(false);
 
   const [ipInput, setIpInput] = useState('');
   const [labelInput, setLabelInput] = useState('');
@@ -40,6 +42,8 @@ const IpWhitelist = () => {
         setIpWhitelistEnabled(Boolean(data.ipWhitelistEnabled));
         setWhitelistedIps(data.whitelistedIps || []);
         setCurrentIp(data.currentIp || '');
+        setRawDetectedIp(data.rawDetectedIp || '');
+        setIsIpv6Detected(Boolean(data.isIpv6Detected));
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to load IP whitelist');
@@ -209,7 +213,14 @@ const IpWhitelist = () => {
           <div className="pg-card-body ipw-current-card">
             <div>
               <div className="ipw-current-label"><FiGlobe /> Your Detected IPv4</div>
-              <div className="ipw-current-value">{currentIp || 'Not detected'}</div>
+              <div className="ipw-current-value">
+                {currentIp || (isIpv6Detected ? 'Connected via IPv6' : 'Not detected')}
+              </div>
+              {isIpv6Detected && rawDetectedIp && (
+                <div style={{ fontSize: '0.74rem', color: '#b45309', marginTop: 4 }}>
+                  Detected IPv6 ({rawDetectedIp}). Add your server&apos;s IPv4 &amp; send API calls via IPv4 (<code>-4</code> / <code>family: 4</code>).
+                </div>
+              )}
             </div>
             {currentIp && IPV4_REGEX.test(currentIp) && (
               isCurrentIpWhitelisted ? (

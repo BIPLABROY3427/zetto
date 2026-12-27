@@ -1,7 +1,7 @@
 import User from '../models/User.mjs';
 import crypto from 'crypto';
 import { logActivity } from '../services/activityLogger.mjs';
-import { extractClientIpv4, isValidIpv4, normalizeIpv4 } from '../utils/ipHelper.mjs';
+import { inspectClientIp, isValidIpv4, normalizeIpv4 } from '../utils/ipHelper.mjs';
 
 /**
  * @desc    Update Merchant Webhook Settings (callbackUrl)
@@ -122,11 +122,15 @@ export const getIpWhitelist = async (req, res) => {
             return res.status(404).json({ success: false, message: 'User not found' });
         }
 
+        const ipInfo = inspectClientIp(req);
+
         return res.status(200).json({
             success: true,
             ipWhitelistEnabled: Boolean(user.ipWhitelistEnabled),
             whitelistedIps: user.whitelistedIps || [],
-            currentIp: extractClientIpv4(req),
+            currentIp: ipInfo.ipv4,
+            rawDetectedIp: ipInfo.rawIp,
+            isIpv6Detected: ipInfo.isIpv6,
         });
     } catch (error) {
         console.error('getIpWhitelist Error:', error);
