@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from './context/AuthContext';
 import { TabsProvider } from "./context/TabsContext";
 // Auth
@@ -8,6 +8,7 @@ const Signup = lazy(() => import("./features/auth/Signup"));
 const ForgetPw = lazy(() => import("./features/auth/Forget"));
 const AuthOtp = lazy(() => import("./features/auth/AuthOtp"));
 const LandingPage = lazy(() => import("./pages/LandingPage"));
+const PublicApiDocs = lazy(() => import("./pages/PublicApiDocs"));
 const DashboardLayout = lazy(() => import("./features/dashboard/layout/DashboardLayout"));
 const Overview = lazy(() => import("./features/dashboard/pages/Overview/Overview"));
 const BasicSetting = lazy(() => import("./features/dashboard/pages/BasicSetting/BasicSetting"));
@@ -33,12 +34,16 @@ const SuperAdminUsdt = lazy(() => import("./features/dashboard/pages/SuperAdminU
 
 const ProtectedRoute = () => {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return <div style={{ display: 'flex', justifyContent: 'center', height: '100vh', alignItems: 'center', background: '#0f172a', color: '#00d2ff' }}>Loading...</div>;
   }
 
   if (!user) {
+    if (location.pathname === '/dashboard/api-docs') {
+      return <Navigate to="/api-docs" replace />;
+    }
     return <Navigate to="/login" replace />;
   }
 
@@ -93,6 +98,8 @@ const App = () => {
 
           {/* ================= PUBLIC PATH ================= */}
           <Route path="/" element={<LandingPage />} />
+          <Route path="/api-docs" element={<PublicApiDocs />} />
+          <Route path="/docs" element={<Navigate to="/api-docs" replace />} />
 
           {/* ================= USER AUTH ================= */}
           <Route path="/login" element={<Login />} />

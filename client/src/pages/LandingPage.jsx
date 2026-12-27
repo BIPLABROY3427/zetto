@@ -91,6 +91,7 @@ const LandingPage = () => {
             <a href="#industries" onClick={() => setMenuOpen(false)}>Industries</a>
             <a href="#how-it-works" onClick={() => setMenuOpen(false)}>How It Works</a>
             <a href="#faq" onClick={() => setMenuOpen(false)}>FAQ</a>
+            <Link to="/api-docs" onClick={() => setMenuOpen(false)}>API Docs</Link>
             <Link to="/login" className="lp-nav-login" onClick={() => setMenuOpen(false)}>Login</Link>
             <Link to="/signup" className="lp-nav-cta" onClick={() => setMenuOpen(false)}>
               Get Started <FiArrowRight />
@@ -577,8 +578,8 @@ const order = await response.json();
           <div className="lp-footer-col">
             <h4>Support</h4>
             <a href="mailto:support@zetto.store">Contact Us</a>
-            <a href="#">Documentation</a>
-            <a href="#">API Reference</a>
+            <Link to="/api-docs">Documentation</Link>
+            <Link to="/api-docs">API Reference</Link>
             <a href="#">Status Page</a>
           </div>
         </div>

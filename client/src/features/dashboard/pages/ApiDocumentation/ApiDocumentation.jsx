@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FiCheck, FiCode, FiCopy } from 'react-icons/fi';
+import { FiBox, FiCheck, FiCode, FiCopy } from 'react-icons/fi';
 import MobileActionGuideBanner, {
   API_DOCS_GUIDE_SEEN_KEY,
   useMobileGuide,
