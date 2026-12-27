@@ -204,14 +204,14 @@ const Overview = () => {
             <tbody>
               <tr>
                 <td><span className="ov-badge payin">Pay In</span></td>
-                <td>{commission.payin?.percent ?? (data.settings.commissionRate * 100).toFixed(2)}%</td>
+                <td>{commission.payin?.percent ?? 4.5}%</td>
                 <td>₹{commission.payin?.flat ?? 0}</td>
                 <td><span className="ov-status open">Open</span></td>
               </tr>
               <tr>
                 <td><span className="ov-badge payout">Pay Out</span></td>
-                <td>{commission.payout?.percent ?? (data.settings.commissionRate * 100).toFixed(2)}%</td>
-                <td>₹{commission.payout?.flat ?? 0}</td>
+                <td>{commission.payout?.percent ?? 3}%</td>
+                <td>₹{commission.payout?.flat ?? 7}</td>
                 <td><span className="ov-status open">Open</span></td>
               </tr>
               <tr>

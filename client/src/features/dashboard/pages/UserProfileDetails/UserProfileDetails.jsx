@@ -293,8 +293,8 @@ const UserProfileDetails = () => {
             {[
               ['Payin Enabled', user.isPayinEnabled ? 'Yes ✓' : 'No ✗'],
               ['Payout Enabled', user.isPayoutEnabled ? 'Yes ✓' : 'No ✗'],
-              ['Payin Commission', `${user.commission?.payin?.percent || 0}% + ₹${user.commission?.payin?.flat || 0}`],
-              ['Payout Commission', `${user.commission?.payout?.percent || 0}% + ₹${user.commission?.payout?.flat || 0}`],
+              ['Payin Commission', `${user.commission?.payin?.percent ?? 4.5}% + ₹${user.commission?.payin?.flat ?? 0}`],
+              ['Payout Commission', `${user.commission?.payout?.percent ?? 3}% + ₹${user.commission?.payout?.flat ?? 7}`],
             ].map(([k, v]) => (
               <div key={k} className="pg-info-item">
                 <span className="pg-info-label">{k}</span>

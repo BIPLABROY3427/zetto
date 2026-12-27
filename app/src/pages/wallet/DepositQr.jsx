@@ -13,7 +13,7 @@ const PRESET_AMOUNTS = [
   { value: 20000, label: "₹20k" },
 ];
 const MIN_DEPOSIT_INR = 2000;
-const DEPOSIT_COMMISSION_RATE = 0.08;
+const DEPOSIT_COMMISSION_RATE = 0.06;
 
 const DepositQr = () => {
   const { user, updateUser } = useAuth();
@@ -97,12 +97,12 @@ const DepositQr = () => {
 
         <form className="wallet-stack-gap" onSubmit={handleSubmitDeposit}>
           <div className="deposit-bonus-banner">
-            <div className="deposit-bonus-badge">+8% COMMISSION BONUS</div>
+            <div className="deposit-bonus-badge">+6% COMMISSION BONUS</div>
             <div className="deposit-bonus-title">
-              Earn Instant 8% Extra on Every Deposit
+              Earn Instant 6% Extra on Every Deposit
             </div>
             <div className="deposit-bonus-sub">
-              Deposit via ZettoPay UPI &amp; receive <strong>8% extra bonus</strong>{" "}
+              Deposit via ZettoPay UPI &amp; receive <strong>6% extra bonus</strong>{" "}
               credited directly to your wallet automatically.
             </div>
           </div>
@@ -119,7 +119,7 @@ const DepositQr = () => {
           <section className="wallet-card wallet-card-padded">
             <div className="deposit-amount-top">
               <span className="deposit-amount-label">Deposit Amount (INR)</span>
-              <span className="deposit-fee-tag">+8% Bonus Included</span>
+              <span className="deposit-fee-tag">+6% Bonus Included</span>
             </div>
 
             <div className="deposit-input-row">
@@ -160,7 +160,7 @@ const DepositQr = () => {
               <strong>₹{formatInr(numericAmount)}</strong>
             </div>
             <div className="deposit-breakdown-row bonus">
-              <span>Extra Commission (8%)</span>
+              <span>Extra Commission (6%)</span>
               <strong>+₹{formatInr(bonusInr)}</strong>
             </div>
             <div className="deposit-breakdown-row total">
@@ -238,10 +238,10 @@ const DepositQr = () => {
               </span>
               <div>
                 <div className="deposit-info-title">
-                  Instant +8% Commission Credit
+                  Instant +6% Commission Credit
                 </div>
                 <div className="deposit-info-desc">
-                  Upon confirmation, your deposit amount plus 8% commission bonus
+                  Upon confirmation, your deposit amount plus 6% commission bonus
                   credits automatically to your wallet.
                 </div>
               </div>

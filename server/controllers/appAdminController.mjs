@@ -599,6 +599,10 @@ export const reviewAppDeposit = async (req, res) => {
       existing.method === 'upi_qr' && creditInrOverride === null
         ? Number(existing.bonusInr || 0)
         : 0;
+    const bonusPercent =
+      Number(finalInr || 0) > 0 && bonusCredit > 0
+        ? Number(((bonusCredit / Number(finalInr)) * 100).toFixed(2))
+        : 6;
     const totalWalletCredit = Number((Number(finalInr || 0) + bonusCredit).toFixed(2));
 
     await AppTransaction.findOneAndUpdate(
@@ -621,7 +625,7 @@ export const reviewAppDeposit = async (req, res) => {
       body:
         actionStatus === 'completed'
           ? bonusCredit > 0
-            ? `₹${totalWalletCredit.toFixed(2)} (incl. +₹${bonusCredit.toFixed(2)} 8% bonus) has been credited to your Zetto wallet (Ref #${updated.referenceId}).`
+            ? `₹${totalWalletCredit.toFixed(2)} (incl. +₹${bonusCredit.toFixed(2)} ${bonusPercent}% bonus) has been credited to your Zetto wallet (Ref #${updated.referenceId}).`
             : `₹${totalWalletCredit.toFixed(2)} has been credited to your Zetto wallet (Ref #${updated.referenceId}).`
           : `Deposit request #${updated.referenceId} could not be verified.`,
       type: updated.method === 'usdt_trc20' ? 'usdt' : 'payin',

@@ -464,7 +464,7 @@ const order = await response.json();
             <div className="lp-pricing-card lp-pricing-featured">
               <div className="lp-pricing-badge">Most Popular</div>
               <h3>Payin Gateway</h3>
-              <div className="lp-pricing-rate">10% <span>per transaction</span></div>
+              <div className="lp-pricing-rate">4.5% <span>per transaction</span></div>
               <ul className="lp-pricing-list">
                 <li><FiCheckCircle /> UPI, Cards, Net Banking</li>
                 <li><FiCheckCircle /> Real-time webhooks</li>
@@ -475,7 +475,7 @@ const order = await response.json();
             </div>
             <div className="lp-pricing-card">
               <h3>Smart Payouts</h3>
-              <div className="lp-pricing-rate">₹5 <span>per transaction</span></div>
+              <div className="lp-pricing-rate">3% + ₹7 <span>per transaction</span></div>
               <ul className="lp-pricing-list">
                 <li><FiCheckCircle /> IMPS, NEFT, UPI payouts</li>
                 <li><FiCheckCircle /> Bulk payout support</li>

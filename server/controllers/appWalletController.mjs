@@ -825,7 +825,9 @@ async function syncZettoPayDepositStatus(deposit, appUser, timeoutMs = 12000) {
           const bonusInr =
             Number(latestDeposit.bonusInr) > 0
               ? Number(latestDeposit.bonusInr)
-              : Number((baseInr * 0.08).toFixed(2));
+              : Number((baseInr * 0.06).toFixed(2));
+          const bonusPercent =
+            baseInr > 0 ? Number(((bonusInr / baseInr) * 100).toFixed(2)) : 6;
           const creditInr = Number((baseInr + bonusInr).toFixed(2));
           const [updatedUser] = await Promise.all([
             AppUser.findByIdAndUpdate(
@@ -847,7 +849,7 @@ async function syncZettoPayDepositStatus(deposit, appUser, timeoutMs = 12000) {
               title: 'ZettoPay Deposit Credited',
               body:
                 bonusInr > 0
-                  ? `₹${creditInr.toFixed(2)} (₹${Number(latestDeposit.amountInr || 0).toFixed(2)} + ₹${bonusInr.toFixed(2)} 8% commission) added to your Zetto wallet (Ref #${latestDeposit.referenceId}).`
+                  ? `₹${creditInr.toFixed(2)} (₹${Number(latestDeposit.amountInr || 0).toFixed(2)} + ₹${bonusInr.toFixed(2)} ${bonusPercent}% commission) added to your Zetto wallet (Ref #${latestDeposit.referenceId}).`
                   : `₹${creditInr.toFixed(2)} added to your Zetto wallet (Ref #${latestDeposit.referenceId}).`,
               type: 'payin',
               targetPath: `/dashboard/payin-receipt?ref=${latestDeposit.referenceId}`,
@@ -949,7 +951,7 @@ export const createDepositQr = async (req, res) => {
 
     const qrDataUrl = await QRCode.toDataURL(paymentUrl, { width: 260, margin: 1 });
     const baseAmountInr = Number(amount.toFixed(2));
-    const bonusInr = Number((baseAmountInr * 0.08).toFixed(2));
+    const bonusInr = Number((baseAmountInr * 0.06).toFixed(2));
     const totalCreditInr = Number((baseAmountInr + bonusInr).toFixed(2));
 
     const [deposit] = await Promise.all([
@@ -962,7 +964,7 @@ export const createDepositQr = async (req, res) => {
         amountInr: baseAmountInr,
         bonusInr,
         status: 'pending',
-        note: `ZettoPay Pay-In Gateway (+8% Commission Bonus: +₹${bonusInr.toFixed(2)})`,
+        note: `ZettoPay Pay-In Gateway (+6% Commission Bonus: +₹${bonusInr.toFixed(2)})`,
       }),
       AppTransaction.create({
         userId: req.appUser._id,
@@ -970,7 +972,7 @@ export const createDepositQr = async (req, res) => {
         type: 'payin',
         title: 'ZettoPay QR Deposit',
         amount: totalCreditInr,
-        fee: `+8% Bonus (₹${bonusInr.toFixed(2)})`,
+        fee: `+6% Bonus (₹${bonusInr.toFixed(2)})`,
         status: 'pending',
         method: 'ZettoPay Gateway',
         referenceLabel: 'ZettoPay Order ID',
@@ -986,7 +988,7 @@ export const createDepositQr = async (req, res) => {
         gatewayOrderId,
         amountInr: deposit.amountInr,
         bonusInr,
-        commissionRate: 8,
+        commissionRate: 6,
         totalCreditInr,
         paymentUrl,
         upiUri: paymentUrl,

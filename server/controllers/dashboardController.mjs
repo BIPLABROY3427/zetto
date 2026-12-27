@@ -104,11 +104,17 @@ export const getDashboardStats = async (req, res) => {
         }
       },
       settings: {
-        commission: merchant.commission || {
-          payin: { percent: 10, flat: 0 },
-          payout: { percent: 3, flat: 10 }
+        commission: {
+          payin: {
+            percent: merchant.commission?.payin?.percent ?? 4.5,
+            flat: merchant.commission?.payin?.flat ?? 0
+          },
+          payout: {
+            percent: merchant.commission?.payout?.percent ?? 3,
+            flat: merchant.commission?.payout?.flat ?? 7
+          }
         },
-        commissionRate: merchant.commissionRate || 0.05,
+        commissionRate: merchant.commissionRate ?? 0.045,
         callbackUrl: merchant.callbackUrl || '',
         webhookSecret: merchant.webhookSecret || '',
         activeApiKey: merchant.apiKey || null

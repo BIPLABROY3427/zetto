@@ -1377,7 +1377,7 @@ const AdminDashboard = ({ section = "overview" }) => {
                 {depositMethodFilter === "usdt_trc20"
                   ? "Amount (INR & USDT)"
                   : depositMethodFilter === "upi_qr"
-                    ? "Amount & 8% Bonus"
+                    ? "Amount & 6% Bonus"
                     : "Amount / USDT"}
               </th>
               <th>Status</th>

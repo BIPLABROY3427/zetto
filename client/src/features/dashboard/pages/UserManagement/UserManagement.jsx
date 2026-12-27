@@ -48,11 +48,24 @@ const UserManagement = () => {
   // Create Form State
   const [createData, setCreateData] = useState({ name: '', email: '', password: '', role: 'user' });
 
-  const [globalCommData, setGlobalCommData] = useState({
-    commission: {
-      payin: { percent: 5, flat: 0 },
-      payout: { percent: 2, flat: 0 }
+  const DEFAULT_COMMISSION = {
+    payin: { percent: 4.5, flat: 0 },
+    payout: { percent: 3, flat: 7 }
+  };
+
+  const getUserCommission = (user) => ({
+    payin: {
+      percent: user?.commission?.payin?.percent ?? ((user?.commissionRate ?? 0.045) * 100),
+      flat: user?.commission?.payin?.flat ?? DEFAULT_COMMISSION.payin.flat,
     },
+    payout: {
+      percent: user?.commission?.payout?.percent ?? DEFAULT_COMMISSION.payout.percent,
+      flat: user?.commission?.payout?.flat ?? DEFAULT_COMMISSION.payout.flat,
+    },
+  });
+
+  const [globalCommData, setGlobalCommData] = useState({
+    commission: { ...DEFAULT_COMMISSION },
     includeVip: false
   });
 
@@ -70,10 +83,7 @@ const UserManagement = () => {
     businessName: '',
     website: '',
     phoneNumber: '',
-    commission: {
-      payin: { percent: 5, flat: 0 },
-      payout: { percent: 2, flat: 0 }
-    }
+    commission: { ...DEFAULT_COMMISSION }
   });
 
   useEffect(() => {
@@ -127,10 +137,7 @@ const UserManagement = () => {
       businessName: user.businessName || '',
       website: user.website || '',
       phoneNumber: user.phoneNumber || '',
-      commission: user.commission || {
-        payin: { percent: (user.commissionRate || 0.05) * 100, flat: 0 },
-        payout: { percent: (user.commissionRate || 0.05) * 100, flat: 0 }
-      }
+      commission: getUserCommission(user)
     });
     setIsModalOpen(true);
   };
@@ -336,7 +343,7 @@ const UserManagement = () => {
   const showActionsColumn = isSuperAdmin || canChangePassword;
 
   const getEffectivePayinPercent = (user) =>
-    user.commission?.payin?.percent ?? (user.commissionRate || 0.05) * 100;
+    user.commission?.payin?.percent ?? (user.commissionRate ?? 0.045) * 100;
 
   const filteredUsers = [...users].sort((a, b) => {
     if (sortBy === 'oldest') {
@@ -409,10 +416,7 @@ const UserManagement = () => {
                   if (regularUser) {
                     setGlobalCommData(prev => ({
                       ...prev,
-                      commission: regularUser.commission || {
-                        payin: { percent: (regularUser.commissionRate || 0.05) * 100, flat: 0 },
-                        payout: { percent: (regularUser.commissionRate || 0.05) * 100, flat: 0 }
-                      }
+                      commission: getUserCommission(regularUser)
                     }));
                   }
                   setIsGlobalCommModalOpen(true);
@@ -490,9 +494,7 @@ const UserManagement = () => {
                         )}
                       </td>
                       <td className="um-comm">
-                        {user.commission
-                          ? `IN: ${user.commission.payin.percent}%+₹${user.commission.payin.flat} | OUT: ${user.commission.payout.percent}%+₹${user.commission.payout.flat}`
-                          : `${((user.commissionRate || 0.05) * 100).toFixed(2)}%`}
+                        {`IN: ${user.commission?.payin?.percent ?? 4.5}%+₹${user.commission?.payin?.flat ?? 0} | OUT: ${user.commission?.payout?.percent ?? 3}%+₹${user.commission?.payout?.flat ?? 7}`}
                       </td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

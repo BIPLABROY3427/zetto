@@ -109,12 +109,12 @@ const userSchema = new mongoose.Schema(
     ],
     commission: {
       payin: {
-        percent: { type: Number, default: 8 }, // Default 8%
-        flat: { type: Number, default: 7 }      // Default ₹7
+        percent: { type: Number, default: 4.5 }, // Default 4.5%
+        flat: { type: Number, default: 0 }       // Default ₹0
       },
       payout: {
-        percent: { type: Number, default: 3 },  // Default 3%
-        flat: { type: Number, default: 7 }     // Default ₹7
+        percent: { type: Number, default: 3 },   // Default 3%
+        flat: { type: Number, default: 7 }       // Default ₹7
       }
     }
   },

@@ -76,7 +76,7 @@ export const createPaymentIntent = async (req, res) => {
         const orderNo = `PAY_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
         // Calculate commission (Percentage + Flat)
-        const payinSettings = merchant.commission?.payin || { percent: 10, flat: 0 };
+        const payinSettings = merchant.commission?.payin || { percent: 4.5, flat: 0 };
         const commissionAmount = Math.round(((amount * (payinSettings.percent / 100)) + payinSettings.flat) * 100) / 100;
         const netAmount = amount - commissionAmount;
 
@@ -247,7 +247,7 @@ export const createPayoutIntent = async (req, res) => {
         }
 
         // Calculate commission (Percentage + Flat)
-        const payoutSettings = merchant.commission?.payout || { percent: 3, flat: 10 };
+        const payoutSettings = merchant.commission?.payout || { percent: 3, flat: 7 };
         const payoutFee = Math.round(((amount * (payoutSettings.percent / 100)) + payoutSettings.flat) * 100) / 100;
         const totalDeduction = Math.round((amount + payoutFee) * 100) / 100;
 
