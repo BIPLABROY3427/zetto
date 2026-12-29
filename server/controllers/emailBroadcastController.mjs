@@ -1,7 +1,7 @@
 import EmailBroadcast from '../models/EmailBroadcast.mjs';
 import User from '../models/User.mjs';
 import { logActivity } from '../services/activityLogger.mjs';
-import { getSenderAddress, sendBroadcastEmailMessage } from '../utils/email.mjs';
+import { getSenderAddress, hasMailConfigured, sendBroadcastEmailMessage } from '../utils/email.mjs';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SEND_DELAY_MS = 900;
@@ -115,8 +115,9 @@ export const getEmailAudienceStats = async (req, res) => {
         all_accounts: allAccountsCount,
       },
       smtp: {
-        configured: Boolean(process.env.MAIL_USER && process.env.MAIL_PASSWORD),
+        configured: hasMailConfigured(),
         senderEmail: getSenderAddress(),
+        fallbackConfigured: Boolean(process.env.FALLBACK_MAIL_USER && process.env.FALLBACK_MAIL_PASSWORD),
         transportMode: process.env.SMTP_HOST ? 'custom_smtp' : 'gmail_pool',
         throttleMs: SEND_DELAY_MS,
       },
@@ -131,10 +132,10 @@ export const getEmailAudienceStats = async (req, res) => {
 // POST /api/users/email-broadcast/test
 export const sendTestBroadcastEmail = async (req, res) => {
   try {
-    if (!process.env.MAIL_USER || !process.env.MAIL_PASSWORD) {
+    if (!hasMailConfigured()) {
       return res.status(400).json({
         success: false,
-        message: 'Email SMTP credentials (MAIL_USER / MAIL_PASSWORD) are not configured on server',
+        message: 'Email SMTP credentials are not configured on server',
       });
     }
 
@@ -175,10 +176,10 @@ export const sendTestBroadcastEmail = async (req, res) => {
 // POST /api/users/email-broadcast/send
 export const sendBroadcastEmail = async (req, res) => {
   try {
-    if (!process.env.MAIL_USER || !process.env.MAIL_PASSWORD) {
+    if (!hasMailConfigured()) {
       return res.status(400).json({
         success: false,
-        message: 'Email SMTP credentials (MAIL_USER / MAIL_PASSWORD) are not configured on server',
+        message: 'Email SMTP credentials are not configured on server',
       });
     }
 

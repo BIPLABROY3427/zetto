@@ -1,15 +1,36 @@
 import nodemailer from 'nodemailer';
 
-let cachedTransporter = null;
-let cachedBroadcastTransporter = null;
+const transporters = {
+    primaryStandard: null,
+    primaryBroadcast: null,
+    fallbackStandard: null,
+    fallbackBroadcast: null,
+};
 
-const buildTransportConfig = ({ broadcast = false } = {}) => {
-    const auth = {
-        user: process.env.MAIL_USER,
-        pass: process.env.MAIL_PASSWORD
+const getPrimaryCreds = () => ({
+    user: process.env.MAIL_USER || '',
+    pass: process.env.MAIL_PASSWORD || '',
+});
+
+const getFallbackCreds = () => ({
+    user: process.env.FALLBACK_MAIL_USER || '',
+    pass: process.env.FALLBACK_MAIL_PASSWORD || '',
+});
+
+export const hasMailConfigured = () => {
+    const p = getPrimaryCreds();
+    const f = getFallbackCreds();
+    return Boolean((p.user && p.pass) || (f.user && f.pass));
+};
+
+const buildTransportConfig = ({ auth, broadcast = false, useCustomSmtp = true } = {}) => {
+    const baseTimeouts = {
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 20000,
     };
 
-    if (process.env.SMTP_HOST) {
+    if (useCustomSmtp && process.env.SMTP_HOST) {
         return {
             host: process.env.SMTP_HOST,
             port: Number(process.env.SMTP_PORT) || 587,
@@ -18,7 +39,8 @@ const buildTransportConfig = ({ broadcast = false } = {}) => {
             maxConnections: broadcast ? 1 : 3,
             maxMessages: broadcast ? 100 : 50,
             ...(broadcast ? { rateDelta: 1000, rateLimit: 1 } : {}),
-            auth
+            ...baseTimeouts,
+            auth,
         };
     }
 
@@ -28,22 +50,16 @@ const buildTransportConfig = ({ broadcast = false } = {}) => {
         maxConnections: broadcast ? 1 : 3,
         maxMessages: broadcast ? 100 : 50,
         ...(broadcast ? { rateDelta: 1100, rateLimit: 1 } : {}),
-        auth
+        ...baseTimeouts,
+        auth,
     };
 };
 
-const getTransporter = () => {
-    if (!cachedTransporter) {
-        cachedTransporter = nodemailer.createTransport(buildTransportConfig({ broadcast: false }));
+const getOrCreateTransporter = (key, options) => {
+    if (!transporters[key]) {
+        transporters[key] = nodemailer.createTransport(buildTransportConfig(options));
     }
-    return cachedTransporter;
-};
-
-const getBroadcastTransporter = () => {
-    if (!cachedBroadcastTransporter) {
-        cachedBroadcastTransporter = nodemailer.createTransport(buildTransportConfig({ broadcast: true }));
-    }
-    return cachedBroadcastTransporter;
+    return transporters[key];
 };
 
 const escapeHtml = (str = '') =>
@@ -58,62 +74,119 @@ export const getSenderAddress = () =>
     process.env.MAIL_FROM ||
     (process.env.MAIL_USER ? `Zetto Pay <${process.env.MAIL_USER}>` : 'Zetto Pay <zettopay@gmail.com>');
 
-export const sendSignupOTP = async (email, otp, name) => {
-    const transporter = getTransporter();
+export const getFallbackSenderAddress = () =>
+    process.env.FALLBACK_MAIL_FROM ||
+    (process.env.FALLBACK_MAIL_USER
+        ? `Zetto Pay <${process.env.FALLBACK_MAIL_USER}>`
+        : 'Zetto Pay <ekatriptechnologies@gmail.com>');
 
-    const mailOptions = {
-        from: process.env.MAIL_FROM || 'Getway <zettopay@gmail.com>',
+/**
+ * Sends mail through Primary SMTP first; if Primary fails or is missing,
+ * automatically retries via Fallback SMTP (Travel mailer) with aligned From/Reply-To headers.
+ */
+const sendMailWithFallback = async (mailOptions, { broadcast = false } = {}) => {
+    const primary = getPrimaryCreds();
+    const fallback = getFallbackCreds();
+    const primaryKey = broadcast ? 'primaryBroadcast' : 'primaryStandard';
+    const fallbackKey = broadcast ? 'fallbackBroadcast' : 'fallbackStandard';
+
+    if (primary.user && primary.pass) {
+        try {
+            const transporter = getOrCreateTransporter(primaryKey, {
+                auth: primary,
+                broadcast,
+                useCustomSmtp: true,
+            });
+            const info = await transporter.sendMail({
+                ...mailOptions,
+                from: mailOptions.from || getSenderAddress(),
+                replyTo: mailOptions.replyTo || process.env.MAIL_REPLY_TO || primary.user,
+            });
+            return { info, provider: 'primary' };
+        } catch (primaryErr) {
+            // Reset potentially broken pooled connection
+            try { transporters[primaryKey]?.close?.(); } catch {}
+            transporters[primaryKey] = null;
+
+            if (!fallback.user || !fallback.pass) {
+                throw primaryErr;
+            }
+            console.warn(
+                `[Mail Fallback] Primary SMTP failed (${primaryErr?.message || primaryErr}). Retrying via fallback mailer (${fallback.user})...`
+            );
+        }
+    } else if (!fallback.user || !fallback.pass) {
+        throw new Error('No SMTP email credentials configured');
+    }
+
+    try {
+        const fallbackTransporter = getOrCreateTransporter(fallbackKey, {
+            auth: fallback,
+            broadcast,
+            useCustomSmtp: false,
+        });
+        const info = await fallbackTransporter.sendMail({
+            ...mailOptions,
+            from: getFallbackSenderAddress(),
+            replyTo: process.env.MAIL_REPLY_TO || fallback.user,
+        });
+        return { info, provider: 'fallback' };
+    } catch (fallbackErr) {
+        try { transporters[fallbackKey]?.close?.(); } catch {}
+        transporters[fallbackKey] = null;
+        throw fallbackErr;
+    }
+};
+
+export const sendSignupOTP = async (email, otp, name) => {
+    const safeName = escapeHtml(name || 'User');
+    await sendMailWithFallback({
         to: email,
-        subject: 'Getway - Your Signup Verification OTP',
+        subject: 'Zetto Pay - Your Signup Verification OTP',
+        text: `Hello ${name || 'User'},\n\nThank you for signing up with Zetto Pay. Your One-Time Password (OTP) is: ${otp}\nThis OTP is valid for 10 minutes.\n\nIf you did not initiate this request, you can safely ignore this email.\n\nBest regards,\nZetto Pay Team`,
         html: `
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; border: 1px solid #ddd; padding: 20px; border-radius: 10px;">
-                <h2 style="color: #0f172a; text-align: center;">Getway</h2>
-                <p>Hello ${name},</p>
-                <p>Thank you for signing up with Getway. To complete your registration, please use the following One-Time Password (OTP). This OTP is valid for 10 minutes.</p>
+                <h2 style="color: #0f172a; text-align: center;">Zetto Pay</h2>
+                <p>Hello ${safeName},</p>
+                <p>Thank you for signing up with Zetto Pay. To complete your registration, please use the following One-Time Password (OTP). This OTP is valid for 10 minutes.</p>
                 <div style="background-color: #f4f4f4; padding: 15px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 5px; border-radius: 5px; margin: 20px 0; color: #8b5cf6;">
-                    ${otp}
+                    ${escapeHtml(otp)}
                 </div>
                 <p>If you did not initiate this request, you can safely ignore this email.</p>
                 <br />
-                <p>Best regards,<br/><strong>Getway Team</strong></p>
+                <p>Best regards,<br/><strong>Zetto Pay Team</strong></p>
             </div>
-        `
-    };
-
-    await transporter.sendMail(mailOptions);
+        `,
+    });
 };
 
 export const sendPasswordResetOTP = async (email, otp, name) => {
-    const transporter = getTransporter();
-
-    const mailOptions = {
-        from: process.env.MAIL_FROM || 'Getway <no-reply@getway.com>',
+    const safeName = escapeHtml(name || 'User');
+    await sendMailWithFallback({
         to: email,
-        subject: 'Getway - Password Reset OTP',
+        subject: 'Zetto Pay - Password Reset OTP',
+        text: `Hello ${name || 'User'},\n\nWe received a request to reset your password. Your One-Time Password (OTP) is: ${otp}\nThis OTP is valid for 10 minutes.\n\nIf you did not initiate this request, you can safely ignore this email.\n\nBest regards,\nZetto Pay Team`,
         html: `
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; border: 1px solid #ddd; padding: 20px; border-radius: 10px;">
-                <h2 style="color: #0f172a; text-align: center;">Getway</h2>
-                <p>Hello ${name},</p>
+                <h2 style="color: #0f172a; text-align: center;">Zetto Pay</h2>
+                <p>Hello ${safeName},</p>
                 <p>We received a request to reset your password. Please use the following One-Time Password (OTP) to reset it. This OTP is valid for 10 minutes.</p>
                 <div style="background-color: #f4f4f4; padding: 15px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 5px; border-radius: 5px; margin: 20px 0; color: #8b5cf6;">
-                    ${otp}
+                    ${escapeHtml(otp)}
                 </div>
                 <p>If you did not initiate this request, you can safely ignore this email.</p>
                 <br />
-                <p>Best regards,<br/><strong>Getway Team</strong></p>
+                <p>Best regards,<br/><strong>Zetto Pay Team</strong></p>
             </div>
-        `
-    };
-
-    await transporter.sendMail(mailOptions);
+        `,
+    });
 };
 
 /**
  * Sends a single 1-to-1 deliverable notification email with clean HTML + matching plain-text MIME part.
- * Uses rate-limited SMTP transport and avoids bulk/promotional spam triggers.
+ * Uses rate-limited SMTP transport and automatic fallback to Travel mailer if primary fails.
  */
 export const sendBroadcastEmailMessage = async ({ toEmail, toName, subject, message }) => {
-    const transporter = getBroadcastTransporter();
     const safeName = String(toName || 'Merchant').replace(/[\r\n"<>]/g, '').trim() || 'Merchant';
     const personalizedSubject = String(subject || '').replace(/\{\{\s*name\s*\}\}/gi, safeName).trim();
     const rawBody = String(message || '').replace(/\{\{\s*name\s*\}\}/gi, safeName).trim();
@@ -124,7 +197,7 @@ export const sendBroadcastEmailMessage = async ({ toEmail, toName, subject, mess
         rawBody,
         '--',
         'Zetto Pay Team',
-        'https://zetto.store'
+        'https://zetto.store',
     ]
         .filter(Boolean)
         .join('\n\n');
@@ -154,15 +227,13 @@ export const sendBroadcastEmailMessage = async ({ toEmail, toName, subject, mess
         </div>
     `.trim();
 
-    const fromAddress = getSenderAddress();
-    const replyTo = process.env.MAIL_REPLY_TO || process.env.MAIL_USER || undefined;
-
-    await transporter.sendMail({
-        from: fromAddress,
-        ...(replyTo ? { replyTo } : {}),
-        to: `"${safeName}" <${toEmail}>`,
-        subject: personalizedSubject,
-        text: plainText,
-        html,
-    });
+    return sendMailWithFallback(
+        {
+            to: `"${safeName}" <${toEmail}>`,
+            subject: personalizedSubject,
+            text: plainText,
+            html,
+        },
+        { broadcast: true }
+    );
 };
